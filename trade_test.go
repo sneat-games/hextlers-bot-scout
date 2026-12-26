@@ -13,7 +13,7 @@ import (
 	"go.starlark.net/syntax"
 )
 
-type hand [7]int
+type hand [9]int
 type object map[string]any
 type command []any
 
@@ -24,10 +24,17 @@ func TestMarketProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("lean", "-DwarningAsError=true", "--stdin")
-	cmd.Stdin = bytes.NewReader(append(source, "\n#print axioms Market.once\n#print axioms Market.keepSupply\n"...))
+	cmd.Stdin = bytes.NewReader(append(source, `
+#print axioms Market.once
+#print axioms Market.keepSupply
+#print axioms Market.lotWidth
+#print axioms Market.supplies
+`...))
 	report, err := cmd.CombinedOutput()
 	const want = "'Market.once' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
-		"'Market.keepSupply' depends on axioms: [propext, Quot.sound]\n"
+		"'Market.keepSupply' depends on axioms: [propext, Quot.sound]\n" +
+		"'Market.lotWidth' depends on axioms: [propext]\n" +
+		"'Market.supplies' does not depend on any axioms\n"
 	if err != nil || string(report) != want {
 		t.Fatalf("unexpected Lean proof audit: %v\n%s", err, report)
 	}
@@ -38,8 +45,8 @@ func TestTrade(t *testing.T) {
 	var inputs, expected bytes.Buffer
 	add := func(seat int, mine, rates hand, partners []int, sent int, action string, offer any, want command) {
 		kinds := []int{}
-		for i, rate := range rates {
-			if rate != 0 {
+		for _, i := range []int{0, 2, 1, 4, 5, 3, 6, 7, 8} {
+			if rates[i] != 0 {
 				kinds = append(kinds, i)
 			}
 		}
@@ -57,10 +64,12 @@ func TestTrade(t *testing.T) {
 		}
 	}
 	wood, stone := hand{1}, hand{0, 1}
+	brick, iron, grain, wool := hand{2: 1}, hand{3: 1}, hand{4: 1}, hand{5: 1}
+	cloth := hand{8: 1}
 	peers := []int{2, 3}
 	ask := command{"offer", 31, wood, stone, peers}
 	for _, rate := range []int{2, 3, 4} {
-		rates := hand{rate, 4}
+		rates := hand{rate, 4, 4, 0, 4, 4}
 		for n := 0; n < 10; n++ {
 			mine := hand{n, 1}
 			var bank, offer command
@@ -75,18 +84,31 @@ func TestTrade(t *testing.T) {
 			add(1, mine, rates, []int{}, 0, "wait", nil, bank)
 		}
 	}
-	rates := hand{4, 3, 4, 2, 3, 3, 3}
+	base := hand{4, 4, 4, 0, 4, 4}
+	rates := hand{4, 3, 4, 2, 3, 3, 3, 3, 3}
 	for _, move := range []string{"settle", "city", "metropolis", "farm", "improve", "attack", "defeat", "capture"} {
 		add(1, hand{6, 1}, rates, peers, 0, move, nil, nil)
 	}
 	// Preserve target quantities, resolve equal surpluses by kind and skip
 	// disabled resources. Do not spend precious commodities proactively.
-	add(1, hand{2, 3}, hand{4, 4}, peers, 0, "wait", nil, nil)
-	add(1, hand{1, 4, 2}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, wood, peers})
-	add(1, hand{3, 5}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, hand{0, 0, 1}, peers})
-	add(1, hand{2, 3, 0, 3}, rates, peers, 1, "wait", nil, command{"bank", 31, hand{0, 0, 0, 2}, hand{0, 0, 1}})
-	add(1, hand{2, 3, 0, 0, 9}, rates, peers, 0, "wait", nil, nil)
-	add(1, hand{2, 4}, hand{4, 3, 0, 2}, peers, 0, "wait", nil, command{"offer", 31, stone, hand{0, 0, 0, 1}, peers})
+	add(1, hand{1, 1, 1, 0, 1, 1}, base, peers, 0, "wait", nil, nil)
+	add(1, hand{1, 4, 3}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, wood, peers})
+	add(1, hand{3, 5, 1, 1, 2, 1}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, brick, peers})
+	add(1, hand{2, 3, 0, 3, 2, 1}, rates, peers, 1, "wait", nil, command{"bank", 31, hand{3: 2}, brick})
+	add(1, hand{2, 3, 0, 0, 0, 0, 9, 9, 9}, rates, peers, 0, "wait", nil, nil)
+	add(1, hand{2, 4, 2, 0, 2, 1}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, iron, peers})
+	add(1, hand{2, 4, 2, 0, 2, 1}, base, peers, 0, "wait", nil, nil)
+	// Grain and wool are useful with or without Cities & Knights and Iron World.
+	for _, prices := range []hand{base, rates, {4, 4, 4, 0, 4, 4, 4, 4, 4}, {4, 4, 4, 4, 4, 4}} {
+		add(1, hand{3, 3, 1, 0, 1, 0}, prices, peers, 0, "wait", nil, command{"offer", 31, wood, grain, peers})
+		add(1, hand{2, 3, 3, 0, 2, 0}, prices, peers, 0, "wait", nil, command{"offer", 31, brick, wool, peers})
+		add(1, hand{2, 3, 2, 0, 1, 2}, prices, peers, 0, "wait", nil, command{"offer", 31, wool, grain, peers})
+	}
+	discount := hand{4, 4, 4, 0, 2, 4}
+	add(1, hand{2, 3, 2, 0, 4, 0}, discount, peers, 1, "wait", nil, command{"bank", 31, hand{4: 2}, wool})
+	add(1, hand{2, 3, 2, 0, 3, 0}, discount, peers, 1, "wait", nil, nil)
+	add(1, hand{2, 3, 2, 0, 1, 5}, base, peers, 1, "wait", nil, command{"bank", 31, hand{5: 4}, grain})
+	add(1, hand{2, 3, 2, 0, 1, 4}, base, peers, 1, "wait", nil, nil)
 
 	deal := func(give, take hand, replies object) object {
 		return object{"peers": peers, "give": give, "take": take, "replies": replies}
@@ -103,10 +125,13 @@ func TestTrade(t *testing.T) {
 			add(2, hand{0, n}, rates, peers, 1, "", deal(wood, hand{0, size}, object{}), want)
 		}
 	}
-	mixedGive, mixedTake := hand{1, 0, 0, 0, 1}, hand{0, 1, 0, 0, 0, 0, 1}
+	add(2, hand{0, 3}, rates, peers, 1, "", deal(hand{2}, stone, object{}), command{"reply", 31, 2, hand{2}, stone})
+	add(2, hand{5: 2}, base, peers, 1, "", deal(grain, wool, object{}), command{"reply", 31, 2, grain, wool})
+	add(2, hand{4: 1}, base, peers, 1, "", deal(wool, grain, object{}), command{"pass", 31, 2})
+	mixedGive, mixedTake := hand{0: 1, 6: 1}, hand{1: 1, 8: 1}
 	mixed := deal(mixedGive, mixedTake, object{})
-	add(2, hand{0, 2, 0, 0, 0, 0, 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, mixedGive, mixedTake})
-	add(2, hand{0, 1, 0, 0, 0, 0, 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, wood, hand{0, 0, 0, 0, 0, 0, 1}})
+	add(2, hand{1: 2, 8: 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, mixedGive, mixedTake})
+	add(2, hand{1: 1, 8: 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, wood, cloth})
 	add(2, hand{0, 3}, rates, peers, 1, "", deal(wood, stone, object{"2": nil}), nil)
 	add(4, hand{0, 3}, rates, peers, 1, "", mixed, nil)
 	add(2, hand{0, 3}, rates, peers, 1, "", nil, nil)
@@ -118,6 +143,10 @@ func TestTrade(t *testing.T) {
 	resolve(4, object{"2": exact}, nil)
 	resolve(4, object{"2": nil, "3": nil}, cancel)
 	resolve(4, object{"2": exact, "3": exact}, accept)
+	first := deal(wood, stone, object{"2": exact, "3": exact})
+	first["peers"] = []int{3, 2}
+	add(1, hand{3, 1}, rates, []int{3, 2}, 1, "road", first, command{"accept", 31, 3})
+	resolve(3, object{"2": []hand{wood, {0, 2}}, "3": nil}, accept)
 	resolve(4, object{"2": counter, "3": exact}, command{"accept", 31, 3})
 	resolve(4, object{"2": counter, "3": nil}, accept)
 	resolve(3, object{"2": counter, "3": nil}, cancel)
@@ -136,7 +165,7 @@ func runTrades(t *testing.T, inputs, expected []byte) {
 	}
 	lines := func(b []byte) [][]byte { return bytes.Split(bytes.TrimSpace(b), []byte("\n")) }
 	views, want, lean := lines(inputs), lines(expected), lines(model)
-	if len(views) != 137 || len(want) != len(views) || len(lean) != len(views) {
+	if len(views) != 159 || len(want) != len(views) || len(lean) != len(views) {
 		t.Fatalf("inputs=%d expected=%d Lean=%d", len(views), len(want), len(lean))
 	}
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "pack/choose.star", nil, nil)

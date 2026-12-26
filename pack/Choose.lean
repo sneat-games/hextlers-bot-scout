@@ -68,11 +68,20 @@ structure View where
   menu : List (List Json)
   deriving FromJson
 
-def target : Basket := [2,3,1,1]
-def cards := List.range 7
+def target : Basket := [2,3,2,1,2,1]
+def cards := List.range 9
+def priorities : List Nat := [0,1,4,5,2,3]
 def lot (i n : Nat) : Basket := cards.map fun j => if i = j then n else 0
 def canPost (partners : List Nat) (sent : Nat) : Bool := !partners.isEmpty && sent == 0
 def canPay (stock cost reserve : Nat) : Bool := stock >= cost + reserve
+
+theorem lotWidth (i n : Nat) : (lot i n).length = 9 := by
+  simp [lot, cards]
+
+-- The reserve covers either a road plus a settlement or an Iron World city.
+theorem supplies :
+    target = List.zipWith max (List.zipWith Nat.add [1,0,1,0,0,0] [1,0,1,0,1,1])
+      [0,3,0,1,2,0] := by decide
 
 theorem once (partners : List Nat) (sent : Nat) (h : 0 < sent) :
     canPost partners sent = false := by simp [canPost, Nat.ne_of_gt h]
@@ -83,10 +92,10 @@ theorem keepSupply (stock cost reserve : Nat) (h : canPay stock cost reserve = t
   omega
 
 def propose (v : View) : Json := Id.run do
-  let priorities := ["settle","city","metropolis","farm","improve","attack","defeat","capture"]
-  if v.menu.any (fun m => priorities.contains ((m[0]?.getD Json.null).getStr?.toOption.getD "")) then
+  let actions := ["settle","city","metropolis","farm","improve","attack","defeat","capture"]
+  if v.menu.any (fun m => actions.contains ((m[0]?.getD Json.null).getStr?.toOption.getD "")) then
     return .null
-  let enabled := (List.range target.length).filter v.market.kinds.contains
+  let enabled := priorities.filter v.market.kinds.contains
   let some want := enabled.find? (fun i => (v.mine[i]?.getD 0) < (target[i]?.getD 0)) | return .null
   let surplus := fun i => (v.mine[i]?.getD 0) - (target[i]?.getD 0)
   let pay := choose (enabled.map surplus)

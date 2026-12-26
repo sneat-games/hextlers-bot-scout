@@ -12,6 +12,8 @@ All four winning positions, late ties and setting-dependent selections are exerc
 
 ## Trading
 
-Scout revision 6 adds `trade` alongside `choose`. When short of materials, Scout offers one spare card to eligible players for one missing card. If nobody agrees, Scout can use the bank at the price supplied by Standard, including port discounts. Scout can accept mixed offers and make smaller counteroffers. It only initiates trades for ordinary resources. The trading policy is shared across difficulties.
+Scout revision 7 supports grain and wool in both game modes. The host calls `trade` by convention alongside the manifest's `choose` action. All difficulties use the same trading policy. When short of materials, Scout offers one spare card for one missing card. If nobody agrees, Scout can use the bank at the price supplied by Standard, including port discounts.
 
-The [market tests](trade_test.go) compare 137 examples with Lean and run each through all 27 Scout settings. They cover keeping a reserve, choosing a partner, and declining or revising unaffordable offers. Scout values incoming cards equally by count. It can miss a good long-term deal or help a rival. The host enforces consent, legality, time limits and the one-second decision interval.
+Scout initiates trades only for ordinary resources. It protects supplies for a road plus a settlement or a city, including iron when enabled. When responding, it accepts mixed offers or suggests a smaller exchange. It values incoming cards equally by count, so it can miss a good long-term deal or help a rival.
+
+The [market tests](trade_test.go) compare 159 examples with Lean and run each through all 27 Scout settings. Lean proves properties of the posting and payment checks, the reserve calculation and the width of single-kind baskets. The tests check complete decisions against the model. The host enforces consent, legality, time limits and the one-second decision interval.
