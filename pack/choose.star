@@ -21,10 +21,13 @@ def choose(menu, level, risk, aggression):
 # specscore:implements feature/scout#req:market
 # The host supplies only enabled kinds, public quotes, addressed terms and
 # Scout's own hand. All terms below are from the active player's perspective.
-TARGET = [2, 3, 1, 1]
+# Reserve enough for a road plus a settlement or for a city.
+TARGET = [2, 3, 2, 1, 2, 1]
+PRIORITY = [0, 1, 4, 5, 2, 3]
+CARDS = range(9)
 
 def _lot(kind, n):
-    return [n if i == kind else 0 for i in range(7)]
+    return [n if i == kind else 0 for i in CARDS]
 
 def _propose(view):
     market, mine = view["market"], view["mine"]
@@ -32,9 +35,10 @@ def _propose(view):
         if move[0] in ("settle", "city", "metropolis", "farm", "improve", "attack", "defeat", "capture"):
             return None
     want, pay, spare = None, None, 0
-    for i, target in enumerate(TARGET):
+    for i in PRIORITY:
         if i not in market["kinds"]:
             continue
+        target = TARGET[i]
         if mine[i] < target and want == None:
             want = i
         if mine[i] - target > spare:
@@ -52,7 +56,7 @@ def _respond(mine, seat, market, offer):
     give, take = offer["give"], offer["take"]
     gain, cost, spare = 0, 0, True
     benefit, payment = None, None
-    for i in range(7):
+    for i in CARDS:
         gain += give[i]
         cost += take[i]
         if take[i] and mine[i] <= take[i]:
@@ -81,7 +85,7 @@ def _resolve(mine, market, offer):
             continue
         give, take = reply
         valid, price = True, 0
-        for i in range(7):
+        for i in CARDS:
             if take[i] < offer["take"][i]:
                 valid = False
             if give[i]:
