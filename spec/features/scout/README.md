@@ -27,7 +27,7 @@ Choose the highest scored legal move. Resolve ties by first position in menu ord
 
 ### AC: score
 
-**Given** every setting combination and known action, **when** scoring, **then** Lean and Starlark agree on every score. Try all pairs including ties and require the earliest maximum. Reject an empty menu.
+**Given** every setting combination and known action, **when** scoring, **then** Lean and Starlark agree on every score. Try all pairs including ties and require the earliest maximum. Reject empty menus and unknown move kinds before selecting. Lean scores model only the listed legal kinds. Compare the indexed maximum on four-move menus.
 
 ## Open Questions
 
