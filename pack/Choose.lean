@@ -2,6 +2,7 @@
 def score (k : String) (l r a : Nat) : Nat :=
   match k with
   | "wait" | "move" => 1
+  | "timber" => 9
   | "road" => 5 + 2 * r
   | "farm" | "improve" => 10
   | "settle" => 11
@@ -34,12 +35,17 @@ theorem firstTie (n : Nat) : choose [n,n] = 0 := by
   simp [choose, List.zipIdx]
   split <;> simp_all
 
+theorem emergencyTimber (l r a : Nat) :
+    choose [score "wait" l r a] = 0 ∧
+    choose [score "wait" l r a, score "timber" l r a] = 1 := by
+  constructor <;> rfl
+
 def main : IO Unit := do
   for l in [1:4] do
     for r in [1:4] do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
-                  "recruit","promote","attack","capture","defeat","farm","improve"] do
+                  "recruit","promote","attack","capture","defeat","farm","improve","timber"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
