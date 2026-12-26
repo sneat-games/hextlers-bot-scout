@@ -38,5 +38,7 @@ def main : IO Unit := do
                   "recruit","promote","attack","capture","defeat"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
-        let keys := ["attack","wait","road","attack"]
-        IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
+        for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
+                     ["wait","road","attack","attack"], ["trade","wait","move","attack"],
+                     ["settle","city","promote","capture"]] do
+          IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
