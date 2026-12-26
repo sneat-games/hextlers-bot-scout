@@ -1,7 +1,7 @@
 # specscore:implements feature/scout#req:choose
 def score(kind, level, risk, aggression):
     return {
-        "wait": 1, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
+        "wait": 1, "timber": 9, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
         "farm": 10, "improve": 10, "settle": 11, "city": 8 + 2 * level, "metropolis": 9 + 2 * level,
         "recruit": 3 + 2 * aggression, "promote": 4 + 2 * aggression,
         "move": 1, "attack": 9 + 4 * aggression,
