@@ -3,6 +3,7 @@ def score (k : String) (l r a : Nat) : Nat :=
   match k with
   | "wait" | "move" => 1
   | "road" => 5 + 2 * r
+  | "farm" => 10
   | "settle" => 11
   | "city" => 8 + 2 * l
   | "metropolis" => 9 + 2 * l
@@ -35,10 +36,10 @@ def main : IO Unit := do
     for r in [1:4] do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
-                  "recruit","promote","attack","capture","defeat"] do
+                  "recruit","promote","attack","capture","defeat","farm"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
                      ["wait","road","attack","attack"], ["trade","wait","move","attack"],
-                     ["settle","city","promote","capture"]] do
+                     ["settle","city","promote","capture"], ["wait","farm","road","farm"]] do
           IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"

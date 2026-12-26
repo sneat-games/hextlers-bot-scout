@@ -21,7 +21,7 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	if len(lines) != 486 {
+	if len(lines) != 540 {
 		t.Fatal(len(lines))
 	}
 	args := starlark.Tuple{starlark.NewList(nil), starlark.MakeInt(1), starlark.MakeInt(1), starlark.MakeInt(1)}
@@ -35,11 +35,11 @@ func TestScore(t *testing.T) {
 	scores := map[string]int{}
 	positions := map[string]bool{}
 	menus := [][]string{{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
-		{"wait", "road", "attack", "attack"}, {"trade", "wait", "move", "attack"}, {"settle", "city", "promote", "capture"}}
+		{"wait", "road", "attack", "attack"}, {"trade", "wait", "move", "attack"}, {"settle", "city", "promote", "capture"}, {"wait", "farm", "road", "farm"}}
 	for i, row := range lines {
-		if i%18 >= 13 {
+		if i%20 >= 14 {
 			items := starlark.Tuple{}
-			for _, k := range menus[i%18-13] {
+			for _, k := range menus[i%20-14] {
 				items = append(items, starlark.Tuple{starlark.String(k)})
 			}
 			args[0] = items
@@ -61,10 +61,10 @@ func TestScore(t *testing.T) {
 			t.Fatal(row, got, err)
 		}
 		scores[k] = n
-		if i%18 != 12 {
+		if i%20 != 13 {
 			continue
 		}
-		if len(scores) != 13 {
+		if len(scores) != 14 {
 			t.Fatal("missing actions")
 		}
 		for x, xp := range scores {
