@@ -1,0 +1,65 @@
+package scout
+
+import (
+	"fmt"
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// specscore:verifies feature/scout#ac:score
+func TestScore(t *testing.T) {
+	th := &starlark.Thread{Name: "scout"}
+	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/choose.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := exec.Command("lean", "-DwarningAsError=true", "--run", "pack/Choose.lean").CombinedOutput()
+	if err != nil {
+		t.Fatal(string(model), err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
+	if len(lines) != 351 {
+		t.Fatal(len(lines))
+	}
+	args := starlark.Tuple{starlark.NewList(nil), starlark.MakeInt(1), starlark.MakeInt(1), starlark.MakeInt(1)}
+	if _, err := starlark.Call(th, globals["choose"], args, nil); err == nil {
+		t.Fatal("empty accepted")
+	}
+	scores := map[string]int{}
+	for i, row := range lines {
+		var l, r, a, n int
+		var k string
+		if _, err := fmt.Sscan(row, &l, &r, &a, &k, &n); err != nil {
+			t.Fatal(err)
+		}
+		args = starlark.Tuple{starlark.String(k), starlark.MakeInt(l), starlark.MakeInt(r), starlark.MakeInt(a)}
+		got, err := starlark.Call(th, globals["score"], args, nil)
+		if err != nil || got.String() != fmt.Sprint(n) {
+			t.Fatal(row, got, err)
+		}
+		scores[k] = n
+		if i%13 != 12 {
+			continue
+		}
+		if len(scores) != 13 {
+			t.Fatal("missing actions")
+		}
+		for x, xp := range scores {
+			for y, yp := range scores {
+				args[0] = starlark.Tuple{starlark.Tuple{starlark.String(x)}, starlark.Tuple{starlark.String(y)}}
+				index, err := starlark.Call(th, globals["choose"], args, nil)
+				want := "0"
+				if yp > xp {
+					want = "1"
+				}
+				if err != nil || index.String() != want {
+					t.Fatal(row, x, y, index, err)
+				}
+			}
+		}
+		scores = map[string]int{}
+	}
+}

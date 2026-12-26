@@ -1,0 +1,8 @@
+{
+  "id": "scout", "revision": 1, "rule": "scout#req:choose", "action": {"name": "choose"},
+  "level": {"label":"Difficulty","min":1,"max":3,"default":2,"names":{"1":"Rookie","2":"Regular","3":"Expert"}},
+  "parameters": [
+    {"id":"risk","label":"Risk appetite","min":1,"max":3,"default":2,"names":{"1":"Careful","3":"Bold"}},
+    {"id":"aggression","label":"Aggression","min":1,"max":3,"default":2,"names":{"1":"Peaceful","3":"Fierce"}}
+  ]
+}
