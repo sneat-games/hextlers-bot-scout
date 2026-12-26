@@ -21,6 +21,15 @@ theorem neverWorse (a b : Nat) : pick a b ≥ a ∧ pick a b ≥ b := by
   split <;> omega
 theorem keepTie (n : Nat) : ¬ (n > n) := by omega
 
+def choose (xs : List Nat) : Nat :=
+  let result := xs.zipIdx.foldl (fun (best : Nat × Nat) item =>
+    if item.1 > best.1 then item else best) (0, 0)
+  result.2
+
+theorem firstTie (n : Nat) : choose [n,n] = 0 := by
+  simp [choose, List.zipIdx]
+  split <;> simp_all
+
 def main : IO Unit := do
   for l in [1:4] do
     for r in [1:4] do
@@ -28,3 +37,6 @@ def main : IO Unit := do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
                   "recruit","promote","attack","capture","defeat"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
+
+        let keys := ["attack","wait","road","attack"]
+        IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
