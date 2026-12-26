@@ -10,7 +10,7 @@ Feature specifications for this project.
 
 | Feature | Status | Description |
 |---------|--------|-------------|
-| [Scout bot](scout/README.md) | Implementing | Choose a legal action from a visible menu. |
+| [Scout bot](scout/README.md) | Implementing | Choose an ordinary action from a visible menu and negotiate exchanges with other seats or the bank. |
 
 ## Open Questions
 

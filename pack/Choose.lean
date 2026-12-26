@@ -1,3 +1,5 @@
+import Lean.Data.Json
+
 -- specscore:formalizes feature/scout#req:choose
 def score (k : String) (l r a : Nat) : Nat :=
   match k with
@@ -40,7 +42,109 @@ theorem emergencyTimber (l r a : Nat) :
     choose [score "wait" l r a, score "timber" l r a] = 1 := by
   constructor <;> rfl
 
-def main : IO Unit := do
+-- specscore:formalizes feature/scout#req:market
+namespace Market
+open Lean
+abbrev Basket := List Nat
+structure Offer where
+  give : Basket
+  take : Basket
+  peers : List Nat
+  replies : Json
+  deriving FromJson
+structure Quotes where
+  rev : Nat
+  kinds : List Nat
+  rates : List Nat
+  sent : Nat
+  offer : Option Offer
+  deriving FromJson
+structure View where
+  seat : Nat
+  active : Nat
+  mine : Basket
+  market : Quotes
+  partners : List Nat
+  menu : List (List Json)
+  deriving FromJson
+
+def target : Basket := [2,3,1,1]
+def cards := List.range 7
+def lot (i n : Nat) : Basket := cards.map fun j => if i = j then n else 0
+def canPost (partners : List Nat) (sent : Nat) : Bool := !partners.isEmpty && sent == 0
+def canPay (stock cost reserve : Nat) : Bool := stock >= cost + reserve
+
+theorem once (partners : List Nat) (sent : Nat) (h : 0 < sent) :
+    canPost partners sent = false := by simp [canPost, Nat.ne_of_gt h]
+
+theorem keepSupply (stock cost reserve : Nat) (h : canPay stock cost reserve = true) :
+    stock - cost ≥ reserve := by
+  simp [canPay] at h
+  omega
+
+def propose (v : View) : Json := Id.run do
+  let priorities := ["settle","city","metropolis","farm","improve","attack","defeat","capture"]
+  if v.menu.any (fun m => priorities.contains ((m[0]?.getD Json.null).getStr?.toOption.getD "")) then
+    return .null
+  let enabled := (List.range target.length).filter v.market.kinds.contains
+  let some want := enabled.find? (fun i => (v.mine[i]?.getD 0) < (target[i]?.getD 0)) | return .null
+  let surplus := fun i => (v.mine[i]?.getD 0) - (target[i]?.getD 0)
+  let pay := choose (enabled.map surplus)
+  let some i := enabled[pay]? | return .null
+  if surplus i == 0 then return .null
+  if canPost v.partners v.market.sent then
+    return Json.arr #[toJson "offer", toJson v.market.rev, toJson (lot i 1), toJson (lot want 1), toJson v.partners]
+  let rate := v.market.rates[i]?.getD 0
+  if [2,3,4].contains rate && canPay (v.mine[i]?.getD 0) rate (target[i]?.getD 0) then
+    return Json.arr #[toJson "bank", toJson v.market.rev, toJson (lot i rate), toJson (lot want 1)]
+  return .null
+
+def respond (v : View) (o : Offer) : Json := Id.run do
+  let decline := Json.arr #[toJson "pass", toJson v.market.rev, toJson v.seat]
+  let reply := fun (give take : Basket) =>
+    Json.arr #[toJson "reply", toJson v.market.rev, toJson v.seat, toJson give, toJson take]
+  let some benefit := cards.find? (fun i => (o.give[i]?.getD 0) > 0) | return decline
+  let some payment := cards.find? (fun i => (o.take[i]?.getD 0) > 0 && (v.mine[i]?.getD 0) > 1) | return decline
+  if o.give.sum ≥ o.take.sum && cards.all (fun i =>
+      (o.take[i]?.getD 0) == 0 || canPay (v.mine[i]?.getD 0) (o.take[i]?.getD 0) 1) then
+    return reply o.give o.take
+  return reply (lot benefit 1) (lot payment 1)
+
+def resolve (v : View) (o : Offer) : Json := Id.run do
+  let mut best := 5
+  let mut winner := Json.arr #[toJson "cancel", toJson v.market.rev]
+  for seat in o.peers do
+    let .ok reply := o.replies.getObjVal? (toString seat) | return .null
+    let .ok (give, take) := (fromJson? reply : Except String (Basket × Basket)) | continue
+    let valid := cards.all fun i =>
+      let payment := give[i]?.getD 0
+      (take[i]?.getD 0) ≥ (o.take[i]?.getD 0) &&
+        (payment == 0 || ((o.give[i]?.getD 0) > 0 && i < target.length &&
+        payment < (v.market.rates[i]?.getD 0) && canPay (v.mine[i]?.getD 0) payment (target[i]?.getD 0)))
+    if valid && 0 < give.sum && give.sum < best then
+      best := give.sum
+      winner := Json.arr #[toJson "accept", toJson v.market.rev, toJson seat]
+  return winner
+
+def trade (v : View) : Json :=
+  match v.market.offer with
+  | none => if v.seat == v.active then propose v else .null
+  | some o =>
+    if v.seat == v.active then resolve v o
+    else if o.peers.contains v.seat && (o.replies.getObjVal? (toString v.seat)).isOk == false then respond v o
+    else .null
+
+def compareViews : IO Unit := do
+  let input ← IO.getStdin
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let .ok v := (Json.parse line >>= fromJson? : Except String View) | throw (IO.userError "bad trade view")
+    IO.println (trade v).compress
+end Market
+
+def main (args : List String) : IO Unit := do
+  if args == ["market"] then return ← Market.compareViews
   for l in [1:4] do
     for r in [1:4] do
       for a in [1:4] do

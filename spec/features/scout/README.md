@@ -11,7 +11,7 @@ status: Implementing
 
 ## Summary
 
-Choose a legal action from a visible menu.
+Choose an ordinary action from a visible menu and negotiate exchanges with other seats or the bank.
 
 ## Problem
 
@@ -23,7 +23,17 @@ Players need reproducible decisions without secret information or an extra turn.
 
 Choose the highest scored legal move. Resolve ties by first position in menu order. Return the index without mutating the list. Give farms and city improvements 10 points each, just below settlements at 11. Rank every legal improvement equally regardless of its track, target level or bot settings. Take the earliest top-scoring offer, including ties between improvements and farms. Weight city and metropolis upgrades by difficulty, roads by risk and combat by aggression. At Bold risk, a road scores 11 and outranks a city improvement. All settings range from one through three. Require one fresh host snapshot and one second per operation. The host checks settings and legal moves and enforces pacing.
 
-Before the roll, score Emergency Timber (`timber`) at 9 and keeping it (`wait`) at 1. Play the card whenever offered. The host supplies the permitted choices and handles the private eligibility check. Scout receives only its own menu and settings. After the roll, `wait` ends the turn. Use a fresh menu for each decision.
+Before the roll, score Emergency Timber (`timber`) at 9 and keeping it (`wait`) at 1. Play the card whenever offered. The host supplies the permitted choices and handles the private eligibility check. The ordinary chooser receives only its own menu and settings. After the roll, `wait` ends the turn. Use a fresh menu for each decision.
+
+#### REQ: market
+
+Use the same script and `trade(view,level,risk,aggression)` policy across settings. After rolling, the host supplies a read-only projection of Scout’s seat, active seat, own hand, eligible partners, own ordinary menu, enabled kinds, rates, revision, offer count and any addressed offer. Only the active proposer needs other players’ responses. Only voluntary replies reveal terms. Exclude other hands, private menus and future draws. Standard checks offer validity and settlement. The host enforces roles, turn timing, a fresh decision after at least one second per operation and the settings bounds.
+
+Use seven counts in wood, stone, brick, iron, paper, coin and cloth order. Both baskets always describe what the active seat gives and takes. Return one command with the current market revision or no command. With no offer, no command allows the ordinary chooser to act. With outstanding replies it means wait.
+
+1. Defer a new trade if a settlement, city, metropolis, farm, improvement or attack (including capture or defeat) is available. Otherwise aim for two wood, three stone and one each of enabled brick and iron. Choose the first shortage and the largest surplus over those targets, breaking ties in resource order. With both, send one card for one to all eligible partners at most once per turn. With no partners or after sending, buy one from the bank only when the surplus covers the quoted 2, 3 or 4 cards. Spend only that surplus. Each bank purchase reduces total cards.
+2. Answer only an addressed pending offer. Accept the exact baskets when Scout receives at least as many cards as it pays and retains at least one of each kind it pays. Otherwise counter with one of the first offered kind for one of the first requested kind that Scout holds at least twice. Pass if this is impossible.
+3. As proposer, wait for every addressed response. Among offers that supply the requested card, pay only in the originally offered kind. Keep the target supply and spend strictly less than the bank quote. Accept the lowest price, choosing the earliest invited seat on ties. Cancel when none qualifies. Standard checks funds again and transfers the cards.
 
 ## Acceptance Criteria
 
@@ -32,6 +42,10 @@ Before the roll, score Emergency Timber (`timber`) at 9 and keeping it (`wait`) 
 **Given** every setting combination and known action, **when** scoring, **then** Lean and Starlark agree on every score. Try all pairs including ties and require the earliest maximum. Reject empty menus and unknown move kinds before selecting. Lean scores model only the listed legal kinds. Compare the indexed maximum on four-move menus including two equally valued farms competing with a road and improvements competing with a city or farm. Check real improvement tuples on each pair of distinct tracks. Vary both target levels independently from one to five. Changing only those fields must preserve the earliest winning position.
 
 **Given** any bot settings, **when** the pre-roll menu contains only `wait`, **then** choose index 0. With `timber` appended, choose index 1. Confirm that at Bold risk a road beats an earlier city improvement.
+
+### AC: market
+
+**Given** a fresh, valid market projection, **when** Scout negotiates, **then** Lean and Starlark must match the expected complete command at all settings. Use frozen inputs and a 100,000-step script limit. Check rates 2, 3 and 4, missing and disabled kinds, reserve boundaries, competing moves, equal surpluses and no second publication in one turn. Check mixed commodities, the last card, smaller counteroffers, declined and unanswered invitations, an unaffordable counter, a changed ask, a price equal to the bank and ties between partners.
 
 ## Open Questions
 
