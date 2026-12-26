@@ -1,0 +1,172 @@
+package scout
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"testing"
+
+	sj "go.starlark.net/lib/json"
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+)
+
+type hand [7]int
+type object map[string]any
+type command []any
+
+// specscore:verifies feature/scout#ac:market
+func TestMarketProofs(t *testing.T) {
+	source, err := os.ReadFile("pack/Choose.lean")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("lean", "-DwarningAsError=true", "--stdin")
+	cmd.Stdin = bytes.NewReader(append(source, "\n#print axioms Market.once\n#print axioms Market.keepSupply\n"...))
+	report, err := cmd.CombinedOutput()
+	const want = "'Market.once' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Market.keepSupply' depends on axioms: [propext, Quot.sound]\n"
+	if err != nil || string(report) != want {
+		t.Fatalf("unexpected Lean proof audit: %v\n%s", err, report)
+	}
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestTrade(t *testing.T) {
+	var inputs, expected bytes.Buffer
+	add := func(seat int, mine, rates hand, partners []int, sent int, action string, offer any, want command) {
+		kinds := []int{}
+		for i, rate := range rates {
+			if rate != 0 {
+				kinds = append(kinds, i)
+			}
+		}
+		menu := []command{}
+		if seat == 1 {
+			menu = append(menu, command{"wait"}, command{action, 22})
+		}
+		view := object{"seat": seat, "active": 1, "mine": mine, "partners": partners, "menu": menu,
+			"market": object{"rev": 31, "sent": sent, "rates": rates, "kinds": kinds, "offer": offer}}
+		if err := json.NewEncoder(&inputs).Encode(view); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.NewEncoder(&expected).Encode(want); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wood, stone := hand{1}, hand{0, 1}
+	peers := []int{2, 3}
+	ask := command{"offer", 31, wood, stone, peers}
+	for _, rate := range []int{2, 3, 4} {
+		rates := hand{rate, 4}
+		for n := 0; n < 10; n++ {
+			mine := hand{n, 1}
+			var bank, offer command
+			if n >= 2+rate {
+				bank = command{"bank", 31, hand{rate}, stone}
+			}
+			if n >= 3 {
+				offer = ask
+			}
+			add(1, mine, rates, peers, 0, "road", nil, offer)
+			add(1, mine, rates, peers, 1, "road", nil, bank)
+			add(1, mine, rates, []int{}, 0, "wait", nil, bank)
+		}
+	}
+	rates := hand{4, 3, 4, 2, 3, 3, 3}
+	for _, move := range []string{"settle", "city", "metropolis", "farm", "improve", "attack", "defeat", "capture"} {
+		add(1, hand{6, 1}, rates, peers, 0, move, nil, nil)
+	}
+	// Preserve target quantities, resolve equal surpluses by kind and skip
+	// disabled resources. Do not spend precious commodities proactively.
+	add(1, hand{2, 3}, hand{4, 4}, peers, 0, "wait", nil, nil)
+	add(1, hand{1, 4, 2}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, wood, peers})
+	add(1, hand{3, 5}, rates, peers, 0, "wait", nil, command{"offer", 31, stone, hand{0, 0, 1}, peers})
+	add(1, hand{2, 3, 0, 3}, rates, peers, 1, "wait", nil, command{"bank", 31, hand{0, 0, 0, 2}, hand{0, 0, 1}})
+	add(1, hand{2, 3, 0, 0, 9}, rates, peers, 0, "wait", nil, nil)
+	add(1, hand{2, 4}, hand{4, 3, 0, 2}, peers, 0, "wait", nil, command{"offer", 31, stone, hand{0, 0, 0, 1}, peers})
+
+	deal := func(give, take hand, replies object) object {
+		return object{"peers": peers, "give": give, "take": take, "replies": replies}
+	}
+	reply := command{"reply", 31, 2, wood, stone}
+	for n := 0; n < 5; n++ {
+		for size := 1; size <= 4; size++ {
+			var want command
+			if n > 1 {
+				want = reply
+			} else {
+				want = command{"pass", 31, 2}
+			}
+			add(2, hand{0, n}, rates, peers, 1, "", deal(wood, hand{0, size}, object{}), want)
+		}
+	}
+	mixedGive, mixedTake := hand{1, 0, 0, 0, 1}, hand{0, 1, 0, 0, 0, 0, 1}
+	mixed := deal(mixedGive, mixedTake, object{})
+	add(2, hand{0, 2, 0, 0, 0, 0, 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, mixedGive, mixedTake})
+	add(2, hand{0, 1, 0, 0, 0, 0, 2}, rates, peers, 1, "", mixed, command{"reply", 31, 2, wood, hand{0, 0, 0, 0, 0, 0, 1}})
+	add(2, hand{0, 3}, rates, peers, 1, "", deal(wood, stone, object{"2": nil}), nil)
+	add(4, hand{0, 3}, rates, peers, 1, "", mixed, nil)
+	add(2, hand{0, 3}, rates, peers, 1, "", nil, nil)
+	exact, counter := []hand{wood, stone}, []hand{{2}, stone}
+	resolve := func(n int, answers object, want command) {
+		add(1, hand{n, 1}, rates, peers, 1, "road", deal(wood, stone, answers), want)
+	}
+	cancel, accept := command{"cancel", 31}, command{"accept", 31, 2}
+	resolve(4, object{"2": exact}, nil)
+	resolve(4, object{"2": nil, "3": nil}, cancel)
+	resolve(4, object{"2": exact, "3": exact}, accept)
+	resolve(4, object{"2": counter, "3": exact}, command{"accept", 31, 3})
+	resolve(4, object{"2": counter, "3": nil}, accept)
+	resolve(3, object{"2": counter, "3": nil}, cancel)
+	resolve(6, object{"2": []hand{{4}, stone}, "3": []hand{wood, {0, 0, 1}}}, cancel)
+	resolve(6, object{"2": []hand{{0, 0, 1}, stone}, "3": nil}, cancel)
+	runTrades(t, inputs.Bytes(), expected.Bytes())
+}
+
+func runTrades(t *testing.T, inputs, expected []byte) {
+	t.Helper()
+	cmd := exec.Command("lean", "-DwarningAsError=true", "--run", "pack/Choose.lean", "market")
+	cmd.Stdin = bytes.NewReader(inputs)
+	model, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Lean: %v\n%s", err, model)
+	}
+	lines := func(b []byte) [][]byte { return bytes.Split(bytes.TrimSpace(b), []byte("\n")) }
+	views, want, lean := lines(inputs), lines(expected), lines(model)
+	if len(views) != 137 || len(want) != len(views) || len(lean) != len(views) {
+		t.Fatalf("inputs=%d expected=%d Lean=%d", len(views), len(want), len(lean))
+	}
+	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "pack/choose.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode, _ := sj.Module.Attr("decode")
+	encode, _ := sj.Module.Attr("encode")
+	for i, raw := range views {
+		if !bytes.Equal(lean[i], want[i]) {
+			t.Fatalf("view %s: Lean %s want %s", raw, lean[i], want[i])
+		}
+		for n := 0; n < 27; n++ {
+			thread := &starlark.Thread{Name: fmt.Sprintf("trade %d", i)}
+			thread.SetMaxExecutionSteps(100000)
+			call := func(fn starlark.Value, args ...starlark.Value) starlark.Value {
+				t.Helper()
+				result, err := starlark.Call(thread, fn, starlark.Tuple(args), nil)
+				if err != nil {
+					t.Fatalf("view %s: %v", raw, err)
+				}
+				return result
+			}
+			view := call(decode, starlark.String(raw))
+			view.Freeze()
+			output := call(globals["trade"], view, starlark.MakeInt(1+n/9), starlark.MakeInt(1+(n/3)%3), starlark.MakeInt(1+n%3))
+			actual := call(encode, output).(starlark.String)
+			if string(actual) != string(want[i]) {
+				t.Fatalf("view %s: Starlark %s want %s", raw, actual, want[i])
+			}
+		}
+	}
+}
