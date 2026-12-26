@@ -21,7 +21,16 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	if len(lines) != 540 {
+	const kinds = 15
+	const settings = 27
+	menus := [][]string{
+		{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
+		{"wait", "road", "attack", "attack"}, {"trade", "wait", "move", "attack"},
+		{"settle", "city", "promote", "capture"}, {"wait", "farm", "road", "farm"},
+		{"wait", "improve", "farm", "improve"}, {"wait", "farm", "improve", "city"},
+	}
+	stride := kinds + len(menus)
+	if len(lines) != settings*stride {
 		t.Fatal(len(lines))
 	}
 	args := starlark.Tuple{starlark.NewList(nil), starlark.MakeInt(1), starlark.MakeInt(1), starlark.MakeInt(1)}
@@ -34,12 +43,10 @@ func TestScore(t *testing.T) {
 	}
 	scores := map[string]int{}
 	positions := map[string]bool{}
-	menus := [][]string{{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
-		{"wait", "road", "attack", "attack"}, {"trade", "wait", "move", "attack"}, {"settle", "city", "promote", "capture"}, {"wait", "farm", "road", "farm"}}
 	for i, row := range lines {
-		if i%20 >= 14 {
+		if i%stride >= kinds {
 			items := starlark.Tuple{}
-			for _, k := range menus[i%20-14] {
+			for _, k := range menus[i%stride-kinds] {
 				items = append(items, starlark.Tuple{starlark.String(k)})
 			}
 			args[0] = items
@@ -61,10 +68,10 @@ func TestScore(t *testing.T) {
 			t.Fatal(row, got, err)
 		}
 		scores[k] = n
-		if i%20 != 13 {
+		if i%stride != kinds-1 {
 			continue
 		}
-		if len(scores) != 14 {
+		if len(scores) != kinds || scores["improve"] != 10 {
 			t.Fatal("missing actions")
 		}
 		for x, xp := range scores {
@@ -84,5 +91,28 @@ func TestScore(t *testing.T) {
 	}
 	if len(positions) != 4 {
 		t.Fatal(positions)
+	}
+}
+
+// specscore:verifies feature/scout#ac:score
+func TestImprovementOffers(t *testing.T) {
+	th := &starlark.Thread{Name: "scout"}
+	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/choose.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for track := 0; track < 3; track++ {
+		for next := 1; next <= 5; next++ {
+			menu := starlark.Tuple{
+				starlark.Tuple{starlark.String("wait")},
+				starlark.Tuple{starlark.String("improve"), starlark.MakeInt(track), starlark.MakeInt(next)},
+				starlark.Tuple{starlark.String("farm"), starlark.MakeInt(8)},
+				starlark.Tuple{starlark.String("improve"), starlark.MakeInt((track + 1) % 3), starlark.MakeInt(1)},
+			}
+			index, err := starlark.Call(th, globals["choose"], starlark.Tuple{menu, starlark.MakeInt(2), starlark.MakeInt(2), starlark.MakeInt(2)}, nil)
+			if err != nil || index.String() != "1" {
+				t.Fatal(menu, index, err)
+			}
+		}
 	}
 }
