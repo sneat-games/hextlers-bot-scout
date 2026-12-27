@@ -27,6 +27,10 @@ Before the roll, score Emergency Timber (`timber`) at 9 and keeping it (`wait`) 
 
 Score a wall at 9. On a seven, the host may instead offer only mandatory discards. Score each discard at 1 and take the first menu entry each time, so the provider can put the most plentiful kind first. Never infer the contents of other hands.
 
+Score a legal progress card play (`progress-play`) at 8, including before the roll. Score knight activation (`activate`) at `4 + 2 × aggression`, the same as promotion. Score by action kind, independent of the card ID or knight location.
+
+A provider may interrupt a turn with a dedicated progress choice, including one for another seat. The host calls `choose(menu,level,risk,aggression,pending=True)` with only the responder's fresh legal menu. Require at least one choice and select index zero. The provider orders that menu, so Scout does not need to understand its choice names, private payloads or randomness. The host supplies any required samples when committing the selected choice.
+
 #### REQ: market
 
 Use the same script and `trade(view,level,risk,aggression)` policy across settings. After rolling, the host supplies a read-only projection of Scout’s seat, active seat, own hand, eligible partners, own ordinary menu, enabled kinds, rates, revision, offer count and any addressed offer. Only the active proposer needs other players’ responses. Only voluntary replies reveal terms. Exclude other hands, private menus and future draws. Standard checks offer validity and settlement. The host enforces roles, turn timing, a fresh decision after at least one second per operation and the settings bounds.
@@ -44,6 +48,8 @@ The host calls `trade` by convention alongside the manifest's `choose` action. U
 **Given** every setting combination and known action, **when** scoring, **then** Lean and Starlark agree on every score. Try all pairs including ties and require the earliest maximum. Reject empty menus and unknown move kinds before selecting. Lean scores model only the listed legal kinds. Compare the indexed maximum on four-move menus including two equally valued farms competing with a road and improvements competing with a city or farm. Check real improvement tuples on each pair of distinct tracks. Vary both target levels independently from one to five. Changing only those fields must preserve the earliest winning position.
 
 **Given** any bot settings, **when** the pre-roll menu contains only `wait`, **then** choose index 0. With `timber` appended, choose index 1. In discard-only menus choose the first entry. Prefer walls to waiting and suppress proposals for either new kind. Confirm that at Bold risk a road beats an earlier city improvement.
+
+**Given** any bot settings, **when** a legal `progress-play` or `activate` is offered, **then** choose according to its score, retain first position on a tie and ignore the move payload when scoring. With a dedicated progress menu, take the first choice regardless of kind or payload. Reject an empty dedicated menu and reject an unrecognized action in ordinary mode.
 
 ### AC: market
 
