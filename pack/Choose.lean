@@ -11,7 +11,8 @@ def score (k : String) (l r a : Nat) : Nat :=
   | "city" => 8 + 2 * l
   | "metropolis" => 9 + 2 * l
   | "recruit" => 3 + 2 * a
-  | "promote" => 4 + 2 * a
+  | "promote" | "activate" => 4 + 2 * a
+  | "progress-play" => 8
   | "attack" => 9 + 4 * a
   | "capture" => 6 + 3 * a
   | "defeat" => 5 + 3 * a
@@ -45,6 +46,18 @@ theorem defense (l r a : Nat) :
 theorem emergencyTimber (l r a : Nat) :
     choose [score "wait" l r a] = 0 ∧
     choose [score "wait" l r a, score "timber" l r a] = 1 := by
+  constructor <;> rfl
+
+def choosePending (xs : List String) : Option Nat :=
+  if xs.isEmpty then none else some 0
+
+theorem firstPending (kind : String) (rest : List String) :
+    choosePending (kind :: rest) = some 0 := by
+  rfl
+
+theorem progressScores (l r a : Nat) :
+    choose [score "wait" l r a, score "progress-play" l r a] = 1 ∧
+    score "activate" l r a = score "promote" l r a := by
   constructor <;> rfl
 
 -- specscore:formalizes feature/scout#req:market
@@ -163,12 +176,16 @@ def main (args : List String) : IO Unit := do
     for r in [1:4] do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
-                  "recruit","promote","attack","capture","defeat","farm","improve","timber","wall","discard"] do
+                  "recruit","promote","attack","capture","defeat","farm","improve","timber","wall","discard",
+                  "activate","progress-play"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
                      ["wait","road","attack","attack"], ["trade","wait","move","attack"],
                      ["settle","city","promote","capture"], ["wait","farm","road","farm"],
                      ["wait","improve","farm","improve"], ["wait","farm","improve","city"],
-                     ["discard","discard","discard","discard"], ["wait","wall","road","wall"]] do
+                     ["discard","discard","discard","discard"], ["wait","wall","road","wall"],
+                     ["wait","progress-play","progress-play","trade"], ["trade","activate","promote","wait"]] do
           IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
+        for keys in [["provider-choice","progress-pass"], []] do
+          IO.println s!"pending {(choosePending keys).map toString |>.getD "empty"}"
