@@ -86,7 +86,7 @@ func TestTrade(t *testing.T) {
 	}
 	base := hand{4, 4, 4, 0, 4, 4}
 	rates := hand{4, 3, 4, 2, 3, 3, 3, 3, 3}
-	for _, move := range []string{"settle", "city", "metropolis", "farm", "improve", "attack", "defeat", "capture"} {
+	for _, move := range []string{"settle", "city", "metropolis", "farm", "improve", "wall", "discard", "attack", "defeat", "capture"} {
 		add(1, hand{6, 1}, rates, peers, 0, move, nil, nil)
 	}
 	// Preserve target quantities, resolve equal surpluses by kind and skip
@@ -165,7 +165,7 @@ func runTrades(t *testing.T, inputs, expected []byte) {
 	}
 	lines := func(b []byte) [][]byte { return bytes.Split(bytes.TrimSpace(b), []byte("\n")) }
 	views, want, lean := lines(inputs), lines(expected), lines(model)
-	if len(views) != 159 || len(want) != len(views) || len(lean) != len(views) {
+	if len(views) != 161 || len(want) != len(views) || len(lean) != len(views) {
 		t.Fatalf("inputs=%d expected=%d Lean=%d", len(views), len(want), len(lean))
 	}
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "pack/choose.star", nil, nil)

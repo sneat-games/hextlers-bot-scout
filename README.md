@@ -2,7 +2,9 @@
 
 One [Starlark script](pack/choose.star) for all levels. Scout selects the first highest-scoring ordinary move and negotiates trades from a fresh projection of its own hand and visible terms. It has no clock, persistent memory or network. A human can change the [declared settings](pack/manifest.json) before play. The game host owns the timer, selection validation and recheck. This first strategy does no lookahead. It may miss tactical opportunities or prefer a new road over saving for a city or a tied settlement. Reserved still values attacks. Difficulty labels describe weights and have no measured strength guarantee.
 
-Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 432 scores and 216 four-entry menus. Go independently checks 6,912 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
+Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 486 scores and 270 four-entry menus. Go independently checks 8,748 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
+
+Scout builds a wall in preference to waiting. When discarding, it takes the first legal option, which Standard orders by the number of cards held. Scout rechecks after each card and never proposes a trade during discards.
 
 Before rolling, Scout plays Emergency Timber when offered. It scores the card at 9 and keeping it at 1. The host controls eligibility. After the roll the same wait option ends the turn.
 
@@ -12,8 +14,8 @@ All four winning positions, late ties and setting-dependent selections are exerc
 
 ## Trading
 
-Scout revision 7 supports grain and wool in both game modes. The host calls `trade` by convention alongside the manifest's `choose` action. All difficulties use the same trading policy. When short of materials, Scout offers one spare card for one missing card. If nobody agrees, Scout can use the bank at the price supplied by Standard, including port discounts.
+Scout revision 8 supports grain and wool in both game modes. The host calls `trade` by convention alongside the manifest's `choose` action. All difficulties use the same trading policy. When short of materials, Scout offers one spare card for one missing card. If nobody agrees, Scout can use the bank at the price supplied by Standard, including port discounts.
 
 Scout initiates trades only for ordinary resources. It protects supplies for a road plus a settlement or a city, including iron when enabled. When responding, it accepts mixed offers or suggests a smaller exchange. It values incoming cards equally by count, so it can miss a good long-term deal or help a rival.
 
-The [market tests](trade_test.go) compare 159 examples with Lean and run each through all 27 Scout settings. Lean proves properties of the posting and payment checks, the reserve calculation and the width of single-kind baskets. The tests check complete decisions against the model. The host enforces consent, legality, time limits and the one-second decision interval.
+The [market tests](trade_test.go) compare 161 examples with Lean and run each through all 27 Scout settings. Lean proves properties of the posting and payment checks, the reserve calculation and the width of single-kind baskets. The tests check complete decisions against the model. The host enforces consent, legality, time limits and the one-second decision interval.

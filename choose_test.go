@@ -21,13 +21,14 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	const kinds = 16
+	const kinds = 18
 	const settings = 27
 	menus := [][]string{
 		{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
 		{"wait", "road", "attack", "attack"}, {"trade", "wait", "move", "attack"},
 		{"settle", "city", "promote", "capture"}, {"wait", "farm", "road", "farm"},
 		{"wait", "improve", "farm", "improve"}, {"wait", "farm", "improve", "city"},
+		{"discard", "discard", "discard", "discard"}, {"wait", "wall", "road", "wall"},
 	}
 	stride := kinds + len(menus)
 	if len(lines) != settings*stride {
@@ -71,7 +72,7 @@ func TestScore(t *testing.T) {
 		if i%stride != kinds-1 {
 			continue
 		}
-		if len(scores) != kinds || scores["improve"] != 10 || scores["timber"] != 9 || scores["wait"] != 1 {
+		if len(scores) != kinds || scores["improve"] != 10 || scores["timber"] != 9 || scores["wait"] != 1 || scores["discard"] != 1 || scores["wall"] != 9 {
 			t.Fatal("unexpected action scores", scores)
 		}
 		for x, xp := range scores {
