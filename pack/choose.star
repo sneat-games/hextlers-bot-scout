@@ -1,7 +1,7 @@
 # specscore:implements feature/scout#req:choose
 def score(kind, level, risk, aggression):
     return {
-        "wait": 1, "timber": 9, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
+        "wait": 1, "timber": 9, "wall": 9, "discard": 1, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
         "farm": 10, "improve": 10, "settle": 11, "city": 8 + 2 * level, "metropolis": 9 + 2 * level,
         "recruit": 3 + 2 * aggression, "promote": 4 + 2 * aggression,
         "move": 1, "attack": 9 + 4 * aggression,
@@ -32,7 +32,7 @@ def _lot(kind, n):
 def _propose(view):
     market, mine = view["market"], view["mine"]
     for move in view["menu"]:
-        if move[0] in ("settle", "city", "metropolis", "farm", "improve", "attack", "defeat", "capture"):
+        if move[0] in ("settle", "city", "metropolis", "farm", "improve", "wall", "discard", "attack", "defeat", "capture"):
             return None
     want, pay, spare = None, None, 0
     for i in PRIORITY:
