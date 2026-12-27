@@ -3,8 +3,8 @@ import Lean.Data.Json
 -- specscore:formalizes feature/scout#req:choose
 def score (k : String) (l r a : Nat) : Nat :=
   match k with
-  | "wait" | "move" => 1
-  | "timber" => 9
+  | "wait" | "move" | "discard" => 1
+  | "timber" | "wall" => 9
   | "road" => 5 + 2 * r
   | "farm" | "improve" => 10
   | "settle" => 11
@@ -36,6 +36,11 @@ def choose (xs : List Nat) : Nat :=
 theorem firstTie (n : Nat) : choose [n,n] = 0 := by
   simp [choose, List.zipIdx]
   split <;> simp_all
+
+theorem defense (l r a : Nat) :
+    choose [score "discard" l r a, score "discard" l r a] = 0 ∧
+    choose [score "wait" l r a, score "wall" l r a] = 1 := by
+  constructor <;> rfl
 
 theorem emergencyTimber (l r a : Nat) :
     choose [score "wait" l r a] = 0 ∧
@@ -92,7 +97,7 @@ theorem keepSupply (stock cost reserve : Nat) (h : canPay stock cost reserve = t
   omega
 
 def propose (v : View) : Json := Id.run do
-  let actions := ["settle","city","metropolis","farm","improve","attack","defeat","capture"]
+  let actions := ["settle","city","metropolis","farm","improve","wall","discard","attack","defeat","capture"]
   if v.menu.any (fun m => actions.contains ((m[0]?.getD Json.null).getStr?.toOption.getD "")) then
     return .null
   let enabled := priorities.filter v.market.kinds.contains
@@ -158,11 +163,12 @@ def main (args : List String) : IO Unit := do
     for r in [1:4] do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
-                  "recruit","promote","attack","capture","defeat","farm","improve","timber"] do
+                  "recruit","promote","attack","capture","defeat","farm","improve","timber","wall","discard"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
                      ["wait","road","attack","attack"], ["trade","wait","move","attack"],
                      ["settle","city","promote","capture"], ["wait","farm","road","farm"],
-                     ["wait","improve","farm","improve"], ["wait","farm","improve","city"]] do
+                     ["wait","improve","farm","improve"], ["wait","farm","improve","city"],
+                     ["discard","discard","discard","discard"], ["wait","wall","road","wall"]] do
           IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
