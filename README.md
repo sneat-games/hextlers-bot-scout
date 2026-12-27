@@ -2,11 +2,13 @@
 
 One [Starlark script](pack/choose.star) for all levels. Scout selects the first highest-scoring ordinary move and negotiates trades from a fresh projection of its own hand and visible terms. It has no clock, persistent memory or network. A human can change the [declared settings](pack/manifest.json) before play. The game host owns the timer, selection validation and recheck. This first strategy does no lookahead. It may miss tactical opportunities or prefer a new road over saving for a city or a tied settlement. Reserved still values attacks. Difficulty labels describe weights and have no measured strength guarantee.
 
-Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 486 scores and 270 four-entry menus. Go independently checks 8,748 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
+Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 540 scores, 324 four-entry menus and 54 dedicated progress menus. Go independently checks 10,800 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
 
 Scout builds a wall in preference to waiting. When discarding, it takes the first legal option, which Standard orders by the number of cards held. Scout rechecks after each card and never proposes a trade during discards.
 
 Before rolling, Scout plays Emergency Timber when offered. It scores the card at 9 and keeping it at 1. The host controls eligibility. After the roll the same wait option ends the turn.
+
+Scout revision 9 scores legal progress card plays at 8 and activating a knight the same as promoting one. When the game asks Scout to resolve a dedicated progress choice, it takes the provider's first legal option from its own menu.
 
 Scout scores city improvements and farms at 10 and settlements at 11. When improvements tie for the highest score, it takes the earliest offer regardless of track or level. At Bold risk a road scores 11, so building roads can delay an improvement. With Iron World enabled, the game only offers affordable moves.
 

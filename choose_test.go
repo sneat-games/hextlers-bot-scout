@@ -2,11 +2,12 @@ package scout
 
 import (
 	"fmt"
-	"go.starlark.net/starlark"
-	"go.starlark.net/syntax"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 // specscore:verifies feature/scout#ac:score
@@ -21,7 +22,7 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	const kinds = 18
+	const kinds = 20
 	const settings = 27
 	menus := [][]string{
 		{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
@@ -29,8 +30,13 @@ func TestScore(t *testing.T) {
 		{"settle", "city", "promote", "capture"}, {"wait", "farm", "road", "farm"},
 		{"wait", "improve", "farm", "improve"}, {"wait", "farm", "improve", "city"},
 		{"discard", "discard", "discard", "discard"}, {"wait", "wall", "road", "wall"},
+		{"wait", "progress-play", "progress-play", "trade"}, {"trade", "activate", "promote", "wait"},
 	}
-	stride := kinds + len(menus)
+	pending := []starlark.Tuple{
+		{starlark.Tuple{starlark.String("provider-choice"), starlark.MakeInt(1)}, starlark.Tuple{starlark.String("progress-pass")}},
+		{},
+	}
+	stride := kinds + len(menus) + len(pending)
 	if len(lines) != settings*stride {
 		t.Fatal(len(lines))
 	}
@@ -45,6 +51,19 @@ func TestScore(t *testing.T) {
 	scores := map[string]int{}
 	positions := map[string]bool{}
 	for i, row := range lines {
+		if i%stride >= kinds+len(menus) {
+			items := pending[i%stride-kinds-len(menus)]
+			args[0] = items
+			index, err := starlark.Call(th, globals["choose"], append(args, starlark.True), nil)
+			if len(items) == 0 {
+				if err == nil || row != "pending empty" {
+					t.Fatal(row, index, err)
+				}
+			} else if err != nil || row != "pending "+index.String() {
+				t.Fatal(row, index, err)
+			}
+			continue
+		}
 		if i%stride >= kinds {
 			items := starlark.Tuple{}
 			for _, k := range menus[i%stride-kinds] {
@@ -72,7 +91,8 @@ func TestScore(t *testing.T) {
 		if i%stride != kinds-1 {
 			continue
 		}
-		if len(scores) != kinds || scores["improve"] != 10 || scores["timber"] != 9 || scores["wait"] != 1 || scores["discard"] != 1 || scores["wall"] != 9 {
+		if len(scores) != kinds || scores["improve"] != 10 || scores["timber"] != 9 || scores["wait"] != 1 ||
+			scores["discard"] != 1 || scores["wall"] != 9 || scores["progress-play"] != 8 || scores["activate"] != scores["promote"] {
 			t.Fatal("unexpected action scores", scores)
 		}
 		for x, xp := range scores {
@@ -143,12 +163,19 @@ func TestPreRoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	menu := starlark.Tuple{starlark.Tuple{starlark.String("wait")}, starlark.Tuple{starlark.String("timber")}}
+	wait := starlark.Tuple{starlark.String("wait")}
+	timber := starlark.Tuple{starlark.String("timber")}
+	progress := starlark.Tuple{starlark.String("progress-play"), starlark.String("provider-card")}
+	activate := starlark.Tuple{starlark.String("activate"), starlark.MakeInt(19), starlark.MakeInt(3)}
+	promote := starlark.Tuple{starlark.String("promote"), starlark.MakeInt(7), starlark.MakeInt(4)}
 	for l := 1; l <= 3; l++ {
 		for r := 1; r <= 3; r++ {
 			for a := 1; a <= 3; a++ {
-				expectChoice(t, th, globals, menu[:1], l, r, a, 0)
-				expectChoice(t, th, globals, menu, l, r, a, 1)
+				expectChoice(t, th, globals, starlark.Tuple{wait}, l, r, a, 0)
+				expectChoice(t, th, globals, starlark.Tuple{wait, timber}, l, r, a, 1)
+				expectChoice(t, th, globals, starlark.Tuple{wait, progress}, l, r, a, 1)
+				expectChoice(t, th, globals, starlark.Tuple{wait, activate, promote}, l, r, a, 1)
+				expectChoice(t, th, globals, starlark.Tuple{wait, promote, activate}, l, r, a, 1)
 			}
 		}
 	}
