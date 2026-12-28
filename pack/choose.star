@@ -9,18 +9,126 @@ def score(kind, level, risk, aggression):
         "capture": 6 + 3 * aggression, "defeat": 5 + 3 * aggression,
     }[kind]
 
-def choose(menu, level, risk, aggression, pending=False):
+# Public board only. Income entries are (resource, roll, city commodity).
+# Reward the actual ways to roll, then breadth across all our homes.
+def _value(income, kinds, rolls, city):
+    points, resources, numbers = 0, {}, {}
+    for kind, roll, guild in income:
+        ways = min(roll - 1, 13 - roll)
+        points += ways * (6 if city and guild else 4)
+        if kind not in kinds:
+            resources[kind] = True
+        if roll not in rolls:
+            numbers[roll] = True
+    return points + 7 * len(resources) + 3 * len(numbers)
+
+def _map(board):
+    sites, income, player = board["sites"], board["income"], board["player"]
+    network, kinds, rolls, blocked = {}, {}, {}, {}
+    for v, (owner, home) in enumerate(sites):
+        if owner == player:
+            network[v] = True
+            if home:
+                for kind, roll, _ in income[v]:
+                    kinds[kind], rolls[roll] = True, True
+        if home or owner:
+            blocked[v] = True
+    taken = {}
+    for a, b, owner in board["roads"]:
+        taken[(a,b)] = True
+        if owner == player:
+            network[a], network[b] = True, True
+
+    # Only traverse unused edges into empty, previously unreached sites.
+    # A corner next to a home is passable but cannot be a destination.
+    outward = [[] for _ in sites]
+    adjacent = {}
+    for a, b in board["edges"]:
+        if sites[a][1] or sites[b][1]:
+            blocked[a], blocked[b] = True, True
+            adjacent[a], adjacent[b] = True, True
+        if (a,b) not in taken:
+            if not sites[b][0] and b not in network:
+                outward[a].append(b)
+            if not sites[a][0] and a not in network:
+                outward[b].append(a)
+    values = [_value(xs, kinds, rolls, False) for xs in income]
+    targets = [0 if i in blocked or i in network else n for i,n in enumerate(values)]
+    # Standard allows a settlement on an owned road end with no nearby
+    # home, even with our own knight there. Save its wood and brick.
+    reached = any([values[v] for v in network if sites[v][0] in (0, player) and v not in adjacent])
+    return network, outward, values, targets, kinds, rolls, reached
+
+# Explore up to three new edges, charging for the extra pieces. Never pay
+# for a link that cannot advance to a new productive settlement.
+def _route(start, end, outward, targets, stock):
+    if not stock or end not in outward[start]:
+        return 0
+    best = targets[end]
+    if not best and stock >= 2:
+        for v in outward[end]:
+            best = max(best, targets[v] // 2)
+            if not targets[v] and stock >= 3:
+                for w in outward[v]:
+                    if w != end:
+                        best = max(best, targets[w] // 3)
+    return best
+
+def _rank(menu, board):
+    network, outward, values, targets, kinds, rolls, reached = _map(board)
+    ranks = []
+    save = not board["opening"] and (reached or any([m[0] == "settle" for m in menu]))
+    for move in menu:
+        k = move[0]
+        if k in ("road", "progress-build"):
+            if k == "road" and save:
+                ranks.append(0)
+                continue
+            a, b = move[1], move[2]
+            if b in network:
+                a, b = b, a
+            ranks.append(_route(a, b, outward, targets, board["stock"]) if a in network else 0)
+        elif k in ("settle", "city", "metropolis"):
+            v = move[1]
+            if k != "settle" and not board["opening"]:
+                # Compare the upgrade to the rest of the portfolio.
+                kinds, rolls = {}, {}
+                for i, site in enumerate(board["sites"]):
+                    if i != v and site[0] == board["player"] and site[1]:
+                        for resource, roll, _ in board["income"][i]:
+                            kinds[resource], rolls[roll] = True, True
+            value = values[v] if k == "settle" else _value(board["income"][v], kinds, rolls, True)
+            if board["opening"]:
+                # Placing here blocks this corner and its immediate neighbours.
+                # Prefer sites with a viable exit for the mandatory free road.
+                exits = [targets[w] for u in outward[v] for w in outward[u] if w != v and w not in outward[v]]
+                if exits and max(exits):
+                    value += 100 + max(exits) // 6
+            ranks.append(value)
+        else:
+            ranks.append(0)
+    return ranks
+
+def choose(menu, level, risk, aggression, pending=False, board=None):
     if type(pending) != "bool":
         fail("invalid pending status")
     if not menu:
         fail("empty menu")
     if pending:
+        if board != None and any([m[0] == "progress-build" for m in menu]):
+            ranks = _rank(menu, board)
+            return ranks.index(max(ranks))  # provider puts pass first
         return 0
-    best, choice = -1, 0
+    ranks = _rank(menu, board) if board != None else None
+    best, choice = (-1, 0), 0
     for i, move in enumerate(menu):
         points = score(move[0], level, risk, aggression)
-        if points > best:
-            best, choice = points, i
+        rank = ranks[i] if ranks != None else 0
+        if move[0] == "road" and ranks != None and not rank:
+            continue
+        key = (points, rank)
+        if key > best:
+            best, choice = key, i
     return choice
 
 # specscore:implements feature/scout#req:market
@@ -59,6 +167,23 @@ def _propose(view):
 
 def _respond(mine, seat, market, offer):
     give, take = offer["give"], offer["take"]
+    # Resolve flexible invitations into concrete counteroffers using
+    # only our own surplus. Never assume a rival holds the card we ask for.
+    if "flex" in offer:
+        receive, pay = offer["flex"]
+        if pay:
+            take = [0] * 9
+            for i in market["kinds"]:
+                if not give[i]:
+                    take[i] = min(pay, max(0, mine[i] - 1))
+                    pay -= take[i]
+            if pay:
+                return ["pass", market["rev"], seat]
+        if receive:
+            choices = [i for i in market["kinds"] if not take[i]]
+            if not choices:
+                return ["pass", market["rev"], seat]
+            give = _lot(choices[0], receive)
     gain, cost, spare = 0, 0, True
     benefit, payment = None, None
     for i in CARDS:

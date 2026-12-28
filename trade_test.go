@@ -152,6 +152,10 @@ func TestTrade(t *testing.T) {
 	resolve(3, object{"2": counter, "3": nil}, cancel)
 	resolve(6, object{"2": []hand{{4}, stone}, "3": []hand{wood, {0, 0, 1}}}, cancel)
 	resolve(6, object{"2": []hand{{0, 0, 1}, stone}, "3": nil}, cancel)
+	wild := deal(hand{}, hand{}, object{})
+	wild["flex"] = []int{2, 2}
+	add(2, hand{0, 2, 2}, base, peers, 1, "", wild, command{"reply", 31, 2, hand{2}, hand{0, 1, 1}})
+	add(2, hand{0, 2}, base, peers, 1, "", wild, command{"pass", 31, 2})
 	runTrades(t, inputs.Bytes(), expected.Bytes())
 }
 
@@ -165,7 +169,7 @@ func runTrades(t *testing.T, inputs, expected []byte) {
 	}
 	lines := func(b []byte) [][]byte { return bytes.Split(bytes.TrimSpace(b), []byte("\n")) }
 	views, want, lean := lines(inputs), lines(expected), lines(model)
-	if len(views) != 161 || len(want) != len(views) || len(lean) != len(views) {
+	if len(views) != 163 || len(want) != len(views) || len(lean) != len(views) {
 		t.Fatalf("inputs=%d expected=%d Lean=%d", len(views), len(want), len(lean))
 	}
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "pack/choose.star", nil, nil)
