@@ -60,6 +60,45 @@ theorem progressScores (l r a : Nat) :
     score "activate" l r a = score "promote" l r a := by
   constructor <;> rfl
 
+-- A yield is a productive resource, its roll and commodity eligibility.
+-- Model the utility of a site and of one first edge given the reachable
+-- destinations. The host supplies public information only.
+namespace Board
+abbrev Yield := Nat × Nat × Bool
+
+def value (covered : List Yield) (city : Bool) (xs : List Yield) : Nat :=
+  let fresh := fun (f : Yield → Nat) =>
+    ((xs.map f).eraseDups.filter fun n => !(covered.map f).contains n).length
+  let income := xs.map fun (_, roll, guild) =>
+    min (roll - 1) (13 - roll) * (if city && guild then 6 else 4)
+  income.sum + 7 * fresh Prod.fst + 3 * fresh (fun x => x.2.1)
+
+def route (pieces : Nat) (destinations : List (Nat × Nat)) : Nat :=
+  destinations.foldl (fun best item =>
+    if 0 < item.1 && item.1 ≤ min 3 pieces then max best (item.2 / item.1) else best) 0
+
+theorem deadEnd (pieces : Nat) : route pieces [] = 0 := rfl
+theorem noStock (xs : List (Nat × Nat)) : route 0 xs = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    have h : ¬ (0 < a.1 ∧ a.1 ≤ min 3 0) := by omega
+    simpa only [route, List.foldl_cons, Bool.and_eq_true, decide_eq_true_eq, ite_eq_right h] using ih
+
+theorem diverse :
+    value [] false [(0,6,true),(1,8,true)] > value [] false [(0,6,true),(0,6,true)] := by decide
+theorem highYield :
+    value [] false [(0,8,true)] > value [] false [(0,2,true)] := by decide
+theorem cityBonus :
+    value [] true [(0,6,true)] > value [] true [(2,6,false)] := by decide
+
+def examples : List Nat :=
+  [value [] false [(2,2,false)], value [] false [(0,8,true)],
+   value [] false [(0,6,true),(0,6,true)], value [] false [(0,6,true),(1,8,true)],
+   value [(0,8,true)] true [(0,8,true)], value [(0,8,true)] true [(5,6,true)],
+   route 3 [], route 1 [(2,30)], route 2 [(2,30)], route 3 [(2,30),(3,60)]]
+end Board
+
 -- specscore:formalizes feature/scout#req:market
 namespace Market
 open Lean
@@ -171,6 +210,9 @@ def compareViews : IO Unit := do
 end Market
 
 def main (args : List String) : IO Unit := do
+  if args == ["board"] then
+    for n in Board.examples do IO.println n
+    return
   if args == ["market"] then return ← Market.compareViews
   for l in [1:4] do
     for r in [1:4] do
