@@ -140,3 +140,36 @@ func TestBoard(t *testing.T) {
 	}
 	check(object{"income": full, "player": 1, "sites": make([][2]int, 54), "stock": 15, "edges": edges, "roads": [][3]int{}, "opening": true}, menu, 0)
 }
+
+// specscore:verifies feature/scout#ac:score
+func TestContestedSites(t *testing.T) {
+	th := &starlark.Thread{Name: "contested sites"}
+	policy, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "pack/choose.star", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Multiple owners share 0. The claim at 1 competes, the one at 2
+	// must not propagate across two edges. Army 4 blocks everyone else.
+	const check = `
+def check():
+    board = {"player": 1, "sites": [[0,0],[0,0],[0,0],[0,0],[4,0],[1,1],[2,2],[0,0]],
+        "edges": [[0,1],[1,2],[0,3],[0,4],[1,4],[2,4],[3,5],[5,6],[4,7]],
+        "roads": [[0,3,1],[0,4,2],[0,1,3],[1,4,4],[2,4,50],[4,7,1]],
+        "mode": "expansion","routeCache": {}}
+    villages, upgrades, rivals, builds = _build_sites(board)
+    if villages != [0,7] or rivals != {0:{2:True,3:True,4:True},7:{4:True}}:
+        fail("bad rivals or blocked site", villages, rivals)
+    if upgrades != {"city":[5], "metropolis":[]} or builds != {1:{"city":True,"settle":True},2:{"metropolis":True,"settle":True},3:{"settle":True},4:{"settle":True},50:{"settle":True}}:
+        fail("wrong eligible builders", builds, upgrades)
+    if board["routeCache"]["buildSites"] != _build_sites(board):
+        fail("unstable cache")
+    board["roads"] = []
+    board["routeCache"] = {}
+    if _build_sites(board)[0] or _build_sites(board)[2]:
+        fail("invented a road")
+check()
+`
+	if _, err := starlark.ExecFileOptions(&syntax.FileOptions{}, th, "sites.star", check, policy); err != nil {
+		t.Fatal(err)
+	}
+}

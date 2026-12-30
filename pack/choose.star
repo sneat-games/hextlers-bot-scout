@@ -157,21 +157,50 @@ def _build_sites(board):
     if "buildSites" in cache:
         return cache["buildSites"]
     player, sites = board["player"], board["sites"]
-    adjacent = [[] for _ in sites]
-    blocked = {}
-    for a, b in board["edges"]:
-        adjacent[a].append(b)
-        adjacent[b].append(a)
+    n = len(sites)
+    blocked = [site[1] for site in sites]
+    for edge in board["edges"]:
+        a = edge[0]
+        b = edge[1]
         if sites[a][1] or sites[b][1]:
-            blocked[a], blocked[b] = True, True
-    ends = [{} for _ in sites]
-    for a, b, owner in board["roads"]:
-        ends[a][owner], ends[b][owner] = True, True
-    legal = [e if not owner else {owner: True} if owner in e else {} for (owner, _), e in zip(sites, ends)]
+            blocked[a] = True
+            blocked[b] = True
+
+    # Assign one bit per road owner, independent of seat numbers. An army
+    # leaves the site open only for its owner. Buildings block all seats.
+    bits = {}
+    legal = [0] * n
+    for road in board["roads"]:
+        seat = road[2]
+        if seat not in bits:
+            bits[seat] = 1 << len(bits)
+        flag = bits[seat]
+        a = road[0]
+        b = road[1]
+        if not blocked[a] and (not sites[a][0] or sites[a][0] == seat):
+            legal[a] |= flag
+        if not blocked[b] and (not sites[b][0] or sites[b][0] == seat):
+            legal[b] |= flag
+
+    # Rival claims at this site or one edge away can deny a settlement.
+    # Always read from legal so claims never propagate a second hop.
+    mine = bits.get(player, 0)
+    nearby = legal[:]
+    if mine:
+        for edge in board["edges"]:
+            a = edge[0]
+            b = edge[1]
+            if legal[a] & mine:
+                nearby[a] |= legal[b]
+            if legal[b] & mine:
+                nearby[b] |= legal[a]
     villages, upgrades, rivals, builds = [], {"city": [], "metropolis": []}, {}, {}
     expansion = board.get("mode") == "expansion"
     metropolis_unlocked = board.get("metropolisUnlocked", False)
-    for v, (owner, home) in enumerate(sites):
+    settlers = 0
+    for v in range(n):
+        owner = sites[v][0]
+        home = sites[v][1]
         if home == 1:
             builds.setdefault(owner, {})["city"] = True
             if owner == player:
@@ -180,20 +209,13 @@ def _build_sites(board):
             builds.setdefault(owner, {})["metropolis"] = True
             if owner == player:
                 upgrades["metropolis"].append(v)
-        if home or v in blocked:
-            continue
-        for seat in legal[v]:
+        settlers |= legal[v]
+        if legal[v] & mine:
+            villages.append(v)
+            rivals[v] = {seat: True for seat in bits if seat != player and nearby[v] & bits[seat]}
+    for seat in bits:
+        if settlers & bits[seat]:
             builds.setdefault(seat, {})["settle"] = True
-        if player not in legal[v]:
-            continue
-        villages.append(v)
-        opponents = {}
-        for u in [v] + adjacent[v]:
-            if u not in blocked and not sites[u][1]:
-                for seat in legal[u]:
-                    if seat != player:
-                        opponents[seat] = True
-        rivals[v] = opponents
     result = villages, upgrades, rivals, builds
     cache["buildSites"] = result
     return result
