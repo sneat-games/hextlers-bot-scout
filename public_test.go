@@ -107,11 +107,11 @@ func TestPublicMarketPostsBaskets(t *testing.T) {
 		total, handSize  int
 	}{
 		{"one for one", hand{5, 0, 1, 0, 1}, wood, wool, 7, 7},
-		{"two for one", hand{5, 0, 1, 0, 1}, hand{2}, wool, 7, 3},
+		{"modest opening when Scout is richer", hand{5, 0, 1, 0, 1}, wood, wool, 7, 3},
 		{"one for two when partner is rich", hand{5, 0, 1}, wood, hand{4: 1, 5: 1}, 6, 10},
-		{"two for two when equally rich", hand{5, 0, 1}, hand{2}, hand{4: 1, 5: 1}, 6, 6},
-		{"three for two when Scout is rich", hand{5, 0, 1}, hand{3}, hand{4: 1, 5: 1}, 6, 2},
-		{"three for two across two spare kinds", hand{1: 2, 4: 3, 5: 3}, hand{1: 1, 4: 1, 5: 1}, hand{0: 1, 2: 1}, 8, 3},
+		{"one for two when equally rich", hand{5, 0, 1}, wood, hand{4: 1, 5: 1}, 6, 6},
+		{"one for two when Scout is rich", hand{5, 0, 1}, wood, hand{4: 1, 5: 1}, 6, 2},
+		{"one for two without spending scarce grain", hand{1: 2, 4: 3, 5: 3}, wool, hand{0: 1, 2: 1}, 8, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view := publicView(marketBoard(1, 2, true), tc.mine, []int{0, tc.total, tc.handSize}, peers)
@@ -134,6 +134,8 @@ func TestPublicMarketPostsBaskets(t *testing.T) {
 	t.Run("accessible bank price beats worse peer and respects reserve", func(t *testing.T) {
 		view := publicView(marketBoard(1, 2, true), hand{5, 0, 1, 0, 1}, []int{0, 7, 3}, peers)
 		view["market"].(object)["rates"] = hand{2, 4, 4, 0, 4, 4}
+		checkPublicTrade(t, run, view, command{"offer", 31, wood, wool, peers})
+		view["market"].(object)["sent"] = 1
 		checkPublicTrade(t, run, view, command{"bank", 31, hand{2}, wool})
 		view["partners"] = []int{}
 		checkPublicTrade(t, run, view, command{"bank", 31, hand{2}, hand{1: 1}})
@@ -145,6 +147,39 @@ func TestPublicMarketPostsBaskets(t *testing.T) {
 			checkPublicTrade(t, run, view, nil)
 		}
 	})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketProgressivePrices(t *testing.T) {
+	run := publicScript(t)
+	peers := []int{2}
+	for _, tc := range []struct {
+		name             string
+		mine, take       hand
+		ownHome, partner int
+		gives            []hand
+	}{
+		{"wool after a failed equal-hands opening", hand{1, 2, 1, 0, 1}, hand{5: 1}, 2, 5, []hand{{1: 1}, {1: 2}}},
+		{"rich Scout improves at each mixed shortage attempt", hand{1: 2, 4: 3, 5: 3}, hand{0: 1, 2: 1}, 2, 3, []hand{{5: 1}, {1: 1, 5: 1}, {1: 1, 5: 2}}},
+		{"three upgrade cards with mixed payment", hand{1, 2, 2}, hand{1: 1, 4: 2}, 1, 5, []hand{{0: 1, 2: 1}, {0: 1, 2: 2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view := publicView(marketBoard(1, tc.ownHome, tc.ownHome == 2), tc.mine, []int{0, 0, tc.partner}, peers)
+			market := view["market"].(object)
+			for attempt, give := range tc.gives {
+				market["sent"], market["rev"] = attempt, 31+attempt*3
+				market["offer"] = nil
+				checkPublicTrade(t, run, view, command{"offer", 31 + attempt*3, give, tc.take, peers})
+				market["sent"], market["rev"] = attempt+1, 33+attempt*3
+				market["offer"] = object{"give": give, "take": tc.take, "peers": peers, "replies": object{"2": nil}}
+				checkPublicTrade(t, run, view, command{"cancel", 33 + attempt*3})
+			}
+			market["offer"] = nil
+			checkPublicTrade(t, run, view, nil)
+			market["sent"], market["used"] = 1, []int{3}
+			checkPublicTrade(t, run, view, nil)
+		})
+	}
 }
 
 // specscore:verifies feature/scout#ac:market
@@ -183,10 +218,14 @@ func TestPublicMarketResolvesBaskets(t *testing.T) {
 		wool := hand{5: 1}
 		publicOffer(view, wood, wool, []int{2}, object{"2": []hand{{3}, wool}})
 		checkPublicTrade(t, run, view, command{"accept", 31, 2})
+		view["scores"] = []int{0, 9, 10}
+		checkPublicTrade(t, run, view, command{"cancel", 31})
 		view["scores"] = []int{0, 8, 9}
 		publicOffer(view, wood, wool, []int{2}, object{"2": []hand{wood, wool}})
 		checkPublicTrade(t, run, view, command{"cancel", 31})
 		view["scores"] = []int{0, 9, 9}
+		view["market"].(object)["offer"], view["market"].(object)["sent"] = nil, 2
+		checkPublicTrade(t, run, view, command{"offer", 31, hand{3}, wool, []int{2}})
 		publicOffer(view, wood, wool, []int{2}, object{"2": []hand{{3}, wool}})
 		for _, rate := range []int{2, 3} {
 			view["market"].(object)["rates"] = hand{rate, 4, 4, 0, 4, 4}
@@ -205,7 +244,7 @@ func TestPublicMarketResolvesBaskets(t *testing.T) {
 		board := marketBoard(1, 2, true)
 		board["sites"].([][2]int)[4] = [2]int{2, 2}
 		view := publicView(board, hand{4, 0, 1, 0, 1}, []int{0, 6, 6}, []int{2})
-		view["scores"] = []int{0, 8, 9}
+		view["scores"] = []int{0, 5, 7}
 		view["cost"].(object)["metropolis"] = []int{2, 4, 0, 0, 0, 0}
 		wool := hand{5: 1}
 		publicOffer(view, wood, wool, []int{2}, object{"2": []hand{wood, wool}})
@@ -219,8 +258,9 @@ func TestPublicMarketResolvesBaskets(t *testing.T) {
 		board["sites"].([][2]int)[4] = [2]int{2, 2}
 		board["roads"] = [][3]int{{4, 5, 2}, {2, 5, 2}}
 		view := publicView(board, hand{1: 2, 4: 1, 5: 6}, []int{0, 9, 3}, []int{2})
-		view["scores"] = []int{0, 8, 9}
+		view["scores"] = []int{0, 4, 7}
 		give, take := hand{5: 3}, hand{1: 1, 4: 1}
+		view["market"].(object)["sent"] = 2
 		checkPublicTrade(t, run, view, command{"offer", 31, give, take, []int{2}})
 		publicOffer(view, give, take, []int{2}, object{"2": []hand{give, take}})
 		checkPublicTrade(t, run, view, command{"accept", 31, 2})
@@ -264,6 +304,168 @@ func TestPublicMarketCounterCompletesUpgrade(t *testing.T) {
 	checkPublicTrade(t, run, view, command{"reply", 31, 2, grain, wood})
 	view["mine"] = hand{0, 3, 0, 0, 1}
 	checkPublicTrade(t, run, view, command{"pass", 31, 2})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketOwnMetropolisUnlock(t *testing.T) {
+	run := publicScript(t)
+	board := marketBoard(1, 2, false)
+	board["mode"] = "expansion"
+	board["sites"].([][2]int)[4] = [2]int{2, 2}
+	view := publicView(board, hand{1, 4, 0, 0, 0, 2}, []int{0, 7, 5}, []int{2})
+	view["scores"] = []int{0, 9, 9}
+	view["cost"].(object)["metropolis"] = []int{2, 4, 0, 0, 0, 0}
+	wool, wood := hand{5: 1}, hand{0: 1}
+	checkPublicTrade(t, run, view, nil)
+	for _, tc := range []struct {
+		mode     string
+		unlocked bool
+		doesWin  bool
+	}{{"expansion", false, false}, {"standard", true, false}, {"expansion", true, true}} {
+		board["mode"], board["metropolisUnlocked"] = tc.mode, tc.unlocked
+		view["market"].(object)["sent"], view["market"].(object)["offer"] = 0, nil
+		var opening command
+		resolution := command{"cancel", 31}
+		if tc.doesWin {
+			opening = command{"offer", 31, wool, wood, []int{2}}
+			resolution = command{"accept", 31, 2}
+		}
+		checkPublicTrade(t, run, view, opening)
+		publicOffer(view, wool, wood, []int{2}, object{"2": []hand{wool, wood}})
+		checkPublicTrade(t, run, view, resolution)
+	}
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketReserveScarceExpansionGrain(t *testing.T) {
+	run := publicScript(t)
+	board := marketBoard(2, 1, true)
+	board["mode"] = "expansion"
+	board["sites"].([][2]int)[4] = [2]int{1, 1}
+	board["income"].([][]command)[0] = []command{{0, 6, false}, {2, 8, false}}
+	view := publicView(board, hand{4: 2}, []int{0, 5, 2}, []int{})
+	brick, grain := hand{2: 1}, hand{4: 1}
+	publicOffer(view, brick, grain, []int{2}, object{})
+	checkPublicTrade(t, run, view, command{"pass", 31, 2})
+	view["mine"], view["totals"] = hand{0: 1, 4: 2, 5: 1}, []int{0, 5, 4}
+	checkPublicTrade(t, run, view, command{"reply", 31, 2, brick, grain})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketCounterCeiling(t *testing.T) {
+	run := publicScript(t)
+	peers := []int{2}
+	view := publicView(marketBoard(1, 2, true), hand{5, 0, 1}, []int{0, 6, 6}, peers)
+	wood, want := hand{0: 1}, hand{4: 1, 5: 1}
+	publicOffer(view, wood, want, peers, object{"2": []hand{{3}, want}})
+	checkPublicTrade(t, run, view, command{"cancel", 31})
+	view["totals"] = []int{0, 6, 3}
+	checkPublicTrade(t, run, view, command{"accept", 31, 2})
+	view["totals"] = []int{0, 6, 6}
+	publicOffer(view, wood, want, peers, object{"2": []hand{{2}, want}})
+	checkPublicTrade(t, run, view, command{"accept", 31, 2})
+
+	t.Run("actual discard limit governs both raise and counter", func(t *testing.T) {
+		board := marketBoard(1, 2, true)
+		board["mode"] = "expansion"
+		board["sites"].([][2]int)[1] = [2]int{1, 2}
+		board["income"].([][]command)[1] = []command{{4, 6, false}}
+		view := publicView(board, hand{1: 2, 4: 3, 5: 3}, []int{0, 8, 8}, peers)
+		want, quoted, selected := hand{0: 1, 2: 1}, hand{4: 2, 5: 1}, hand{1: 1, 5: 2}
+		market := view["market"].(object)
+		market["sent"] = 2
+		checkPublicTrade(t, run, view, command{"offer", 31, selected, want, peers})
+		publicOffer(view, hand{5: 1}, want, peers, object{"2": []hand{quoted, want}})
+		checkPublicTrade(t, run, view, command{"accept", 31, 2})
+		larger := hand{0: 1, 2: 2}
+		publicOffer(view, hand{5: 1}, want, peers, object{"2": []hand{quoted, larger}})
+		checkPublicTrade(t, run, view, command{"cancel", 31})
+		view["limits"] = []int{0, 9, 7}
+		publicOffer(view, hand{5: 1}, want, peers, object{"2": []hand{quoted, want}})
+		checkPublicTrade(t, run, view, command{"cancel", 31})
+		market["offer"], market["sent"] = nil, 2
+		checkPublicTrade(t, run, view, nil)
+	})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketLeaderSafety(t *testing.T) {
+	run := publicScript(t)
+	twoCards, wool := hand{0: 2}, hand{5: 1}
+	wood := hand{0: 1}
+	for _, goal := range []int{4, 10, 13} {
+		view := publicView(marketBoard(1, 2, true), hand{5, 0, 1, 0, 1}, []int{0, 7, 6, 6}, []int{2, 3})
+		view["goal"], view["scores"] = goal, []int{0, 1, goal - 1, 1}
+		checkPublicTrade(t, run, view, command{"offer", 31, wood, wool, []int{3}})
+		publicOffer(view, wood, wool, []int{2, 3}, object{"2": []hand{wood, wool}, "3": nil})
+		checkPublicTrade(t, run, view, command{"cancel", 31})
+		view["market"].(object)["offer"] = nil
+		checkPublicTrade(t, run, view, command{"offer", 31, twoCards, wool, []int{3}})
+		publicOffer(view, twoCards, wool, []int{2, 3}, object{"2": []hand{wood, wool}, "3": []hand{twoCards, wool}})
+		checkPublicTrade(t, run, view, command{"accept", 31, 3})
+	}
+	view := publicView(marketBoard(1, 2, true), hand{5, 0, 1, 0, 1}, []int{0, 7, 6, 6}, []int{2, 3})
+	view["scores"] = []int{0, 2, 8, 5}
+	checkPublicTrade(t, run, view, command{"offer", 31, wood, wool, []int{3}})
+	view["scores"] = []int{0, 2, 7, 7}
+	checkPublicTrade(t, run, view, command{"offer", 31, wood, wool, []int{2, 3}})
+	view["scores"] = []int{0, 2, 3, 2}
+	checkPublicTrade(t, run, view, command{"offer", 31, wood, wool, []int{2, 3}})
+	view["scores"] = []int{0, 4, 7, 3}
+	publicOffer(view, wood, wool, []int{2, 3}, object{"2": []hand{wood, wool}, "3": nil})
+	checkPublicTrade(t, run, view, command{"cancel", 31})
+	view["market"].(object)["sent"] = 2
+	checkPublicTrade(t, run, view, command{"accept", 31, 2})
+
+	fallback := publicView(marketBoard(1, 2, false), hand{7}, []int{0, 7, 6}, []int{2})
+	fallback["scores"] = []int{0, 9, 9}
+	stone := hand{1: 1}
+	checkPublicTrade(t, run, fallback, command{"bank", 31, hand{4}, stone})
+	publicOffer(fallback, wood, stone, []int{2}, object{"2": []hand{wood, stone}})
+	checkPublicTrade(t, run, fallback, command{"cancel", 31})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketOpponentCost(t *testing.T) {
+	run := publicScript(t)
+	board := marketBoard(2, 2, false)
+	board["sites"].([][2]int)[4] = [2]int{1, 1}
+	view := publicView(board, hand{4: 3}, []int{0, 4, 3}, []int{})
+	view["scores"] = []int{0, 7, 5}
+	grain, wool := hand{4: 1}, hand{5: 1}
+	publicOffer(view, wool, grain, []int{2}, object{})
+	checkPublicTrade(t, run, view, command{"reply", 31, 2, wool, grain})
+	view["opponentCost"] = object{"city": []int{0, 3, 0, 0, 1, 0}}
+	checkPublicTrade(t, run, view, command{"pass", 31, 2})
+	view["scores"] = []int{0, 9, 9}
+	delete(view, "opponentCost")
+	checkPublicTrade(t, run, view, command{"pass", 31, 2})
+}
+
+// specscore:verifies feature/scout#ac:market
+func TestPublicMarketResourceValue(t *testing.T) {
+	run := publicScript(t)
+	board := marketBoard(1, 2, true)
+	income := board["income"].([][]command)
+	common := []command{{0, 6, false}, {1, 6, false}, {4, 6, false}, {5, 6, false}}
+	income[0] = common
+	peers := []int{2}
+	view := publicView(board, hand{2: 1, 4: 2, 5: 2}, []int{0, 5, 5}, peers)
+	wo, gr, st := hand{5: 1}, hand{4: 1}, hand{1: 1}
+	wood := hand{0: 1}
+	checkPublicTrade(t, run, view, command{"offer", 31, wo, wood, peers})
+	income[0] = common[:3]
+	checkPublicTrade(t, run, view, command{"offer", 31, gr, wood, peers})
+	income[0] = common
+	view["mine"] = hand{1: 1, 2: 1, 4: 3, 5: 1}
+	checkPublicTrade(t, run, view, command{"offer", 31, gr, wood, peers})
+	board["mode"] = "expansion"
+	checkPublicTrade(t, run, view, command{"offer", 31, st, wood, peers})
+	board["mode"] = "standard"
+	view["mine"], view["market"].(object)["sent"] = hand{1: 1, 2: 1, 4: 1, 5: 2}, 1
+	checkPublicTrade(t, run, view, command{"offer", 31, hand{1: 1, 5: 1}, wood, peers})
+	income[0] = common[:3]
+	checkPublicTrade(t, run, view, nil)
 }
 
 // specscore:verifies feature/scout#ac:score
@@ -361,7 +563,7 @@ func TestPublicMarketBudget(t *testing.T) {
 	board := object{"player": 1, "sites": sites, "income": income, "edges": edges, "roads": roads, "opening": false, "stock": 11}
 	peers := []int{2, 3, 4}
 	view := publicView(board, hand{5, 0, 1}, []int{0, 6, 6, 6, 6}, peers)
-	want := command{"offer", 31, hand{2}, hand{4: 1, 5: 1}, peers}
+	want := command{"offer", 31, hand{1}, hand{4: 1, 5: 1}, peers}
 	checkPublicTrade(t, run, view, want)
 	_, steps := run("trade", view, nil, 2)
 	// Leave ample room for host projection and validation in its own budget.

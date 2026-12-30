@@ -30,8 +30,13 @@ func TestMarketProofs(t *testing.T) {
 #print axioms Market.lotWidth
 #print axioms Market.supplies
 #print axioms Board.contestedValue
+#print axioms Board.lockedMetropolisUnavailable
 #print axioms Market.peerPriceBounds
 #print axioms Market.wealthOrdering
+#print axioms Market.nextStageImproves
+#print axioms Market.priceRespectsCaps
+#print axioms Market.premiumRemovesExposure
+#print axioms Market.rejectsTiedWin
 #print axioms Market.coverShortfall
 #print axioms Market.keepFunded
 #print axioms Market.preferNonrival
@@ -44,8 +49,13 @@ func TestMarketProofs(t *testing.T) {
 		"'Market.lotWidth' depends on axioms: [propext]\n" +
 		"'Market.supplies' does not depend on any axioms\n" +
 		"'Board.contestedValue' depends on axioms: [propext]\n" +
+		"'Board.lockedMetropolisUnavailable' depends on axioms: [propext]\n" +
 		"'Market.peerPriceBounds' depends on axioms: [propext]\n" +
 		"'Market.wealthOrdering' depends on axioms: [propext, Quot.sound]\n" +
+		"'Market.nextStageImproves' depends on axioms: [propext]\n" +
+		"'Market.priceRespectsCaps' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Market.premiumRemovesExposure' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Market.rejectsTiedWin' depends on axioms: [propext, Quot.sound]\n" +
 		"'Market.coverShortfall' depends on axioms: [propext, Quot.sound]\n" +
 		"'Market.keepFunded' depends on axioms: [propext, Quot.sound]\n" +
 		"'Market.preferNonrival' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
