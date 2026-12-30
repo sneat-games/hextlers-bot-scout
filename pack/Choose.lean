@@ -103,6 +103,13 @@ theorem upgradeIgnoresThreat (covered xs : List Yield) :
     developmentValue covered true true xs = developmentValue covered true false xs := by
   simp [developmentValue]
 
+def ownMetropolisAvailable (expansion unlocked : Bool) (base : Nat) : Bool :=
+  expansion && unlocked && base == 2
+
+theorem lockedMetropolisUnavailable (expansion : Bool) (base : Nat) :
+    ownMetropolisAvailable expansion false base = false := by
+  simp [ownMetropolisAvailable]
+
 def examples : List Nat :=
   [value [] false [(2,2,false)], value [] false [(0,8,true)],
    value [] false [(0,6,true),(0,6,true)], value [] false [(0,6,true),(1,8,true)],
@@ -174,6 +181,43 @@ theorem wealthOrdering (wanted ours a b : Nat) (h : a ≤ b) :
   by_cases ha : a + 3 ≤ ours <;> by_cases hb : b + 3 ≤ ours <;>
     by_cases hc : ours + 3 ≤ a <;> by_cases hd : ours + 3 ≤ b <;>
     simp [peerPrice, ha, hb, hc, hd] <;> omega
+
+def stagePrice (wanted sent : Nat) : Nat := max 1 (wanted - 1) + sent
+
+def canRaise (wanted sent ceiling reserve bank : Nat) : Bool :=
+  sent < 3 && stagePrice wanted sent ≤ ceiling && stagePrice wanted sent ≤ reserve &&
+    (bank == 0 || stagePrice wanted sent < bank)
+
+theorem nextStageImproves (wanted sent : Nat) :
+    stagePrice wanted sent < stagePrice wanted (sent + 1) := by
+  simp [stagePrice]
+
+theorem priceRespectsCaps (wanted sent ceiling reserve bank : Nat)
+    (allowed : canRaise wanted sent ceiling reserve bank = true) :
+    sent < 3 ∧ stagePrice wanted sent ≤ ceiling ∧ stagePrice wanted sent ≤ reserve := by
+  simp [canRaise] at allowed
+  omega
+
+def discardPremium (wanted received wallet limit : Nat) : Bool :=
+  wanted == 2 && received == 2 && 0 < limit && wallet - 1 == limit
+
+theorem premiumRemovesExposure (wanted received wallet limit : Nat)
+    (allows : discardPremium wanted received wallet limit = true) :
+    wallet > limit ∧ wallet + received - 3 = limit := by
+  simp [discardPremium] at allows
+  omega
+
+def soleBuildWin (goal own : Nat) (opponents : List Nat) : Bool :=
+  0 < goal && goal ≤ own + 1 && opponents.all (fun n => n < own + 1)
+
+theorem rejectsTiedWin (goal own : Nat) (opponents : List Nat) (tied : own + 1 ∈ opponents) :
+    soleBuildWin goal own opponents = false := by
+  simp only [soleBuildWin, Bool.and_eq_false_imp]
+  intro _
+  cases h : opponents.all (fun n => decide (n < own + 1))
+  · rfl
+  · have impossible := List.all_eq_true.mp h (own + 1) tied
+    simp at impossible
 
 theorem coverShortfall (stock paid cost received : Nat)
     (held : paid ≤ stock) (reserve : paid ≤ stock - cost) (fills : cost - stock ≤ received) :
