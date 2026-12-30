@@ -285,6 +285,9 @@ func TestProgressPromptScenarios(t *testing.T) {
 		{"Required cap discard keeps the higher-value card", "discard", nil, nil, []command{{"progress-discard", "market-steward"}, {"progress-discard", "hoistwright"}}, 1},
 		{"Required invasion reward picks a less accessible deck", "reward", nil, nil, []command{{"progress-reward", 0}, {"progress-reward", 2}}, 1},
 		{"Required pillage protects the highest yielding city", "pillage", nil, func(b object) { b["sites"].([][2]int)[2] = [2]int{1, 2} }, []command{{"progress-pillage", 0}, {"progress-pillage", 2}}, 1},
+		{"Roadworks takes a usable road", "development-roadworks", nil, nil, []command{{"progress-build", 7, 15}, {"progress-build", 1, 17}}, 1},
+		{"Harvest covers a shortage", "development-harvest", nil, func(b object) { b["mine"] = hand{0: 4} }, []command{{"development-resource", 0}, {"development-resource", 4}}, 1},
+		{"Levy considers public rival production", "development-levy", nil, func(b object) { b["mine"] = hand{1: 3, 4: 1} }, []command{{"development-resource", 0}, {"development-resource", 4}}, 1},
 		{"Robber victim choice hits the stronger rival", "robber-victim", nil, nil, []command{{"progress-steal", 3}, {"progress-steal", 2}}, 1},
 	}
 	for _, tc := range cases {

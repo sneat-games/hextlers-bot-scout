@@ -8,7 +8,7 @@ def _scores(level, risk, aggression):
         "wait": 1, "timber": 9, "wall": 9, "discard": 1, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
         "farm": 10, "improve": 10, "settle": 11, "city": 8 + 2 * level, "metropolis": 9 + 2 * level,
         "recruit": 3 + 2 * aggression, "promote": 4 + 2 * aggression, "activate": 4 + 2 * aggression,
-        "progress-play": 8,
+        "progress-play": 8, "development-play": 8, "development-buy": 6,
         "move": 1, "attack": 9 + 4 * aggression,
         "capture": 6 + 3 * aggression, "defeat": 5 + 3 * aggression,
     }
@@ -1698,7 +1698,7 @@ def _progress_choice(menu, board, ends, risk):
     phase, data = facts["phase"], facts.get("context")
     if len(menu) == 1:
         return 0
-    if phase == "road":
+    if phase in ("road", "development-roadworks"):
         growth = _rank(menu, board)
         values = [_free_road_value(board, ends, m, n) for m, n in zip(menu, growth)]
         return values.index(max(values))
@@ -1730,7 +1730,9 @@ def _progress_choice(menu, board, ends, risk):
             value = _merchant_value(board, context, move[1])
         elif kind == "progress-kind" and phase == "fleet":
             value = _rate_value(board, context, move[1])
-        elif kind == "progress-kind" and phase in ("resource", "commodity"):
+        elif kind == "development-resource" and phase == "development-harvest":
+            value = _kind_value(board, context, move[1])
+        elif (kind == "progress-kind" and phase in ("resource", "commodity")) or (kind == "development-resource" and phase == "development-levy"):
             value = _monopoly_value(board, context, move[1], _eligible_rivals(board), risk)
         elif kind == "progress-seat" and phase == "inquiry-seat":
             value = _inquiry_target(board, context, move[1])
