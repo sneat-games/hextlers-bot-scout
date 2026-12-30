@@ -1,5 +1,9 @@
 # specscore:implements feature/scout#req:choose
 def score(kind, level, risk, aggression):
+    return _scores(level, risk, aggression)[kind]
+
+
+def _scores(level, risk, aggression):
     return {
         "wait": 1, "timber": 9, "wall": 9, "discard": 1, "trade": 0, "remove": 0, "road": 5 + 2 * risk,
         "farm": 10, "improve": 10, "settle": 11, "city": 8 + 2 * level, "metropolis": 9 + 2 * level,
@@ -7,7 +11,7 @@ def score(kind, level, risk, aggression):
         "progress-play": 8,
         "move": 1, "attack": 9 + 4 * aggression,
         "capture": 6 + 3 * aggression, "defeat": 5 + 3 * aggression,
-    }[kind]
+    }
 
 # Public board only. Income entries are (resource, roll, city commodity).
 # Reward the actual ways to roll, then breadth across all our homes.
@@ -27,11 +31,13 @@ def _map(board):
     if "roadMap" in cache:
         return cache["roadMap"]
     sites, income, player = board["sites"], board["income"], board["player"]
-    network, kinds, rolls, blocked = {}, {}, {}, {}
+    coverage = cache.get("coverage")
+    kinds, rolls = coverage if coverage != None else ({}, {})
+    network, blocked = {}, {}
     for v, (owner, home) in enumerate(sites):
         if owner == player:
             network[v] = True
-            if home:
+            if home and coverage == None:
                 for kind, roll, _ in income[v]:
                     kinds[kind], rolls[roll] = True, True
         if home or owner:
@@ -55,21 +61,28 @@ def _map(board):
                 outward[a].append(b)
             if not sites[a][0] and a not in network:
                 outward[b].append(a)
-    values = [_value(xs, kinds, rolls, False) for xs in income]
-    targets = [0 if i in blocked or i in network else n for i,n in enumerate(values)]
     # Standard allows a settlement on an owned road end with no nearby
     # home, even with our own knight there. Save its wood and brick.
-    reached = [v for v in network if values[v] and sites[v][0] in (0, player) and v not in adjacent]
+    reached = {v:True for v in network if income[v] and sites[v][0] in (0, player) and v not in adjacent}
     # Do not plan a mutually exclusive settlement next door to one we
     # already reached. It remains legal to pass through that corner.
     for a, b in board["edges"]:
         if a in reached:
-            targets[b] = 0
+            blocked[b] = True
         if b in reached:
-            targets[a] = 0
+            blocked[a] = True
+    values = {v:_value(xs, kinds, rolls, False) for v, xs in enumerate(income) if xs and v not in blocked and v not in network}
+    targets = [values.get(v, 0) for v in range(len(sites))]
     result = network, outward, values, targets, kinds, rolls, reached
     cache["roadMap"] = result
+    cache["coverage"] = (kinds, rolls)
     return result
+
+
+def _settlement_rank(board, v, kinds, rolls, values):
+    if v not in values:
+        values[v] = _value(board["income"][v], kinds, rolls, False)
+    return values[v]
 
 # Explore up to three new edges, charging for the extra pieces. Never pay
 # for a link that cannot advance to a new productive settlement.
@@ -87,7 +100,7 @@ def _route(start, end, outward, targets, stock):
     return best
 
 def _rank(menu, board):
-    network, outward, values, targets, kinds, rolls, reached = _map(board)
+    network, outward, values, targets, covered_kinds, covered_rolls, reached = _map(board)
     ranks = []
     save = not board["opening"] and (reached or any([m[0] == "settle" for m in menu]))
     for move in menu:
@@ -102,14 +115,18 @@ def _rank(menu, board):
             ranks.append(_route(a, b, outward, targets, board["stock"]) if a in network else 0)
         elif k in ("settle", "city", "metropolis"):
             v = move[1]
-            if k != "settle" and not board["opening"]:
-                # Compare the upgrade to the rest of the portfolio.
-                kinds, rolls = {}, {}
-                for i, site in enumerate(board["sites"]):
-                    if i != v and site[0] == board["player"] and site[1]:
-                        for resource, roll, _ in board["income"][i]:
-                            kinds[resource], rolls[roll] = True, True
-            value = values[v] if k == "settle" else _value(board["income"][v], kinds, rolls, True)
+            if k == "settle":
+                value = _settlement_rank(board, v, covered_kinds, covered_rolls, values)
+            else:
+                kinds, rolls = covered_kinds, covered_rolls
+                if not board["opening"]:
+                    # Compare the upgrade to the rest of the portfolio.
+                    kinds, rolls = {}, {}
+                    for i, site in enumerate(board["sites"]):
+                        if i != v and site[0] == board["player"] and site[1]:
+                            for resource, roll, _ in board["income"][i]:
+                                kinds[resource], rolls[roll] = True, True
+                value = _value(board["income"][v], kinds, rolls, True)
             if board["opening"]:
                 # Placing here blocks this corner and its immediate neighbours.
                 # Prefer sites with a viable exit for the mandatory free road.
@@ -182,11 +199,15 @@ def _build_sites(board):
     return result
 
 def _coverage(board):
+    cache = board.get("routeCache", {})
+    if "coverage" in cache:
+        return cache["coverage"]
     kinds, rolls = {}, {}
     for v, (owner, home) in enumerate(board["sites"]):
         if owner == board["player"] and home:
             for kind, roll, _ in board["income"][v]:
                 kinds[kind], rolls[roll] = True, True
+    cache["coverage"] = (kinds, rolls)
     return kinds, rolls
 
 def _development_value(board, kind, v, kinds, rolls, rivals):
@@ -219,12 +240,17 @@ def _route_context(board):
     cache = board.get("routeCache", {})
     if "ends" not in cache:
         ends = [{} for _ in board["sites"]]
-        counts = [0 for _ in board["route"]["lengths"]]
+        by_seat = [[] for _ in board["route"]["lengths"]]
+        junctions, p = {}, board["player"]
         for a, b, owner in board["roads"]:
-            counts[owner] += 1
+            by_seat[owner].append((a, b))
             for v in (a, b):
-                ends[v][owner] = ends[v].get(owner, 0) + 1
-        cache.update({"ends":ends, "counts":counts, "lengths":{}, "groups":{}, "routeWork":52000})
+                degree = ends[v].get(owner, 0) + 1
+                ends[v][owner] = degree
+                if degree == 2 and owner != p:
+                    junctions[v] = True
+        cache.update({"ends":ends, "roadsBySeat":by_seat, "roadGraphs":{}, "baseSections":{}, "lengths":{},
+                      "groups":{}, "routeWork":52000, "rivalJunctions":junctions, "ordinarySites":{}})
     return cache
 
 def _route_holder(lengths, incumbent, minimum):
@@ -241,60 +267,124 @@ def _projected_winner(scores, goal):
     leaders = [seat for seat in range(1, len(scores)) if scores[seat] == high]
     return leaders[0] if len(leaders) == 1 else 0
 
-def _road_groups(roads, sites, p, skip=()):
-    own = [(a, b) for a, b, owner in roads if owner == p and (a, b) != skip]
-    links, seen, by_vertex, sizes, forks = {}, {}, {}, [], []
-    for i, (a, b) in enumerate(own):
-        for v in (a, b):
-            if sites[v][0] in (0, p):
-                links.setdefault(v, []).append(i)
-    for index in range(len(own)):
+def _walk_road_sections(own, links, candidates, sites, seat, removed):
+    seen, sections = {removed:True}, []
+    for index in candidates:
         if index in seen:
             continue
-        group, queue, choices = len(sizes), [index], 0
+        queue, corners, forks = [index], {}, 0
         seen[index] = True
         for i in range(len(own)):
             if i >= len(queue):
                 break
             for v in own[queue[i]]:
-                if v in by_vertex or v not in links:
+                if v in corners or sites[v][0] not in (0, seat):
                     continue
-                by_vertex[v] = group
-                choices += max(0, len(links[v]) - 2)
-                for road in links[v]:
+                corners[v] = True
+                incident = links[v]
+                forks += max(0, len(incident) - int(removed in incident) - 2)
+                for road in incident:
                     if road not in seen:
                         seen[road] = True
                         queue.append(road)
-        sizes.append(len(queue))
-        forks.append(choices)
-    return by_vertex, sizes, forks
+        sections.append({"edges":queue, "corners":corners, "size":len(queue), "forks":forks, "extra":(), "length":None})
+    return sections
+
+
+def _road_sections(board, context, sites, seat, changed=(), skip=()):
+    own = context["roadsBySeat"][seat]
+    graphs, base = context["roadGraphs"], context["baseSections"]
+    if seat not in graphs:
+        links, indices = {}, {}
+        for i, edge in enumerate(own):
+            indices[edge] = i
+            for v in edge:
+                links.setdefault(v, []).append(i)
+        graphs[seat] = (links, indices)
+    links, indices = graphs[seat]
+    if seat not in base:
+        sections = _walk_road_sections(own, links, range(len(own)), board["sites"], seat, -1)
+        by_edge = {i:group for group, section in enumerate(sections) for i in section["edges"]}
+        base[seat] = (sections, by_edge)
+    sections, by_edge = base[seat]
+    removed = indices.get(skip, -1)
+    affected = {by_edge[i]:True for v in changed for i in links.get(v, ())}
+    if removed >= 0:
+        affected[by_edge[removed]] = True
+    if not affected:
+        return sections
+    # A new blocker can split a section; lifting one can join all sections
+    # incident to that corner. The other sections retain their exact scores.
+    candidates, kept = [], []
+    for group, section in enumerate(sections):
+        if group in affected:
+            candidates.extend(section["edges"])
+        else:
+            kept.append(section)
+    return kept + _walk_road_sections(own, links, candidates, sites, seat, removed)
+
+
+def _own_road_groups(board, context, skip):
+    groups = context["groups"]
+    if skip not in groups:
+        sections = _road_sections(board, context, board["sites"], board["player"], skip=skip)
+        by_vertex = {v:group for group, section in enumerate(sections) for v in section["corners"]}
+        groups[skip] = (by_vertex, sections)
+    return groups[skip]
 
 
 def _route_capacity(board, context, a, b, skip=()):
     # Any newly longer trail must use the added edge. Its size is bounded by
     # the distinct road groups at the two ends of that edge plus the new edge.
-    groups = context["groups"]
-    if skip not in groups:
-        groups[skip] = _road_groups(board["roads"], board["sites"], board["player"], skip)
-    by_vertex, sizes, _ = groups[skip]
+    by_vertex, sections = _own_road_groups(board, context, skip)
     group_a, group_b = by_vertex.get(a, -1), by_vertex.get(b, -1)
-    return 1 + (sizes[group_a] if group_a >= 0 else 0) + (sizes[group_b] if group_b >= 0 and group_b != group_a else 0)
+    return 1 + (sections[group_a]["size"] if group_a >= 0 else 0) + (sections[group_b]["size"] if group_b >= 0 and group_b != group_a else 0)
 
 
-def _trial_length(board, context, roads, sites, seat):
-    _, sizes, forks = _road_groups(roads, sites, seat)
-    if not any(forks):
-        # A connected road group without a fork is a path or a cycle. Every
-        # edge of that group can be used, including edges ending at a blocker.
-        return max([0] + sizes)
-    # On a three-edge corner, a trail can branch on its first visit only.
-    # Reserve work for all start directions, trail lengths and fork choices.
-    # The per-decision reserve leaves room for the rest of the bot operation.
-    cost = _count([100 * n * n * (1 << min(k, 12)) for n, k in zip(sizes, forks)])
+def _added_road_sections(board, context, seat, added, removed):
+    by_vertex, sections = _own_road_groups(board, context, removed)
+    join = {by_vertex[v]:True for v in added if v in by_vertex}
+    forks = len([v for v in added if v in by_vertex and context["ends"][v][seat] - int(v in removed) >= 2])
+    edges, kept = [], []
+    for group, section in enumerate(sections):
+        if group in join:
+            edges.extend(section["edges"])
+            forks += section["forks"]
+        else:
+            kept.append(section)
+    kept.append({"edges":edges, "size":len(edges) + 1, "forks":forks, "extra":added, "length":None})
+    return kept
+
+
+def _section_length(board, context, sites, seat, section):
+    if not section["forks"]:
+        # A connected road section without a fork is a path or a cycle.
+        return section["size"]
+    if section["length"] == None:
+        own = context["roadsBySeat"][seat]
+        roads = [[own[i][0], own[i][1], seat] for i in section["edges"]]
+        if section["extra"]:
+            a, b = section["extra"]
+            roads.append([a, b, seat])
+        section["length"] = board["routeLength"](roads, sites, seat)
+    return section["length"]
+
+
+def _trial_length(board, context, sites, seat, added, removed, changed):
+    if added:
+        # Adding our road joins only the sections at its unblocked endpoints.
+        sections = _added_road_sections(board, context, seat, added, removed)
+    else:
+        sections = _road_sections(board, context, sites, seat, changed, removed)
+    if not any([section["forks"] for section in sections]):
+        return max([0] + [section["size"] for section in sections])
+    # Keep the same conservative allowance for all projected branches, even
+    # when an unchanged section's exact score is already in the board cache.
+    cost = _count([100 * section["size"] * section["size"] * (1 << min(section["forks"], 12)) for section in sections])
     if cost > context["routeWork"]:
         return -1
     context["routeWork"] -= cost
-    return board["routeLength"](roads, sites, seat)
+    return max([0] + [_section_length(board, context, sites, seat, section) for section in sections])
 
 
 def _route_outcome(board, ends, claim=None, vacate=-1, add=None, remove=None):
@@ -318,8 +408,9 @@ def _route_outcome(board, ends, claim=None, vacate=-1, add=None, remove=None):
     if add != None:
         seat = add[2]
         highest = max(lengths)
-        enough_roads = ends["counts"][seat] + int(remove == None or remove[2] != seat) >= route["minimum"] - 1
-        needs_growth = seat != holder and (lengths[seat] < route["minimum"] or ends["counts"][seat] + 1 >= highest)
+        road_count = len(ends["roadsBySeat"][seat])
+        enough_roads = road_count + int(remove == None or remove[2] != seat) >= route["minimum"] - 1
+        needs_growth = seat != holder and (lengths[seat] < route["minimum"] or road_count + 1 >= highest)
         if enough_roads and needs_growth:
             skip = tuple(remove[:2]) if remove != None and remove[2] == seat else ()
             capacity = _route_capacity(board, ends, add[0], add[1], skip)
@@ -335,18 +426,14 @@ def _route_outcome(board, ends, claim=None, vacate=-1, add=None, remove=None):
         removed = tuple(remove[:2]) if remove != None and remove[2] == seat else ()
         key = (seat, block, free, added, removed)
         if key not in cache:
-            sites, roads = board["sites"], board["roads"]
+            sites = board["sites"]
             if block >= 0 or free >= 0:
                 sites = list(sites)
                 if free >= 0:
                     sites[free] = (0, 0)
                 if block >= 0:
                     sites[block] = (claim[1], 0)
-            if removed:
-                roads = [road for road in roads if (road[0], road[1]) != removed]
-            if added:
-                roads = list(roads) + [add]
-            cache[key] = _trial_length(board, ends, roads, sites, seat)
+            cache[key] = _trial_length(board, ends, sites, seat, added, removed, (block, free))
         if cache[key] < 0:
             # Adding only our road cannot benefit a rival. For an unresolved
             # cut or relocation, withhold optional play rather than risk a loss.
@@ -395,64 +482,91 @@ def _knight_vacates(board, v):
     knights = board.get("progress", {}).get("knights", board.get("knights", []))
     return not board["sites"][v][1] and (not knights or len(knights[v]) == 1)
 
+_ORDINARY_ROUTE_MOVES = ("road", "recruit", "settle", "move")
+_PENDING_ROUTE_MOVES = ("progress-build", "progress-remove", "progress-displace", "progress-retreat",
+                        "progress-seat", "progress-knight", "progress-replace")
+_BUILDINGS = ("settle", "city", "metropolis")
+
+
 def _ordinary_route(board, ends, move):
-    if ends == None:
-        return 0
     kind, p = move[0], board["player"]
     if kind == "road":
-        outcome = _route_outcome(board, ends, add=[move[1], move[2], p])
-    elif kind in ("recruit", "settle"):
-        outcome = _route_outcome(board, ends, claim=(move[1], p))
-    elif kind == "move":
-        src, dst = move[1:3]
-        outcome = _route_outcome(board, ends, claim=(dst, p), vacate=src if _knight_vacates(board, src) else -1)
+        return _route_priority(board, _route_outcome(board, ends, add=[move[1], move[2], p]))
+    junctions = ends["rivalJunctions"]
+    if kind == "move":
+        src, dst = move[1], move[2]
+        vacate = src if src in junctions and _knight_vacates(board, src) else -1
     else:
+        dst, vacate = move[1], -1
+    target = dst if dst in junctions and board["sites"][dst][0] != p else -1
+    # A knight can affect a rival trail only at a junction of that rival's roads.
+    if target < 0 and vacate < 0:
         return 0
-    return _route_priority(board, outcome, kind == "settle")
+    build = kind == "settle"
+    key = (target, vacate, build)
+    results = ends["ordinarySites"]
+    if key not in results:
+        claim = (target, p) if target >= 0 else None
+        results[key] = _route_priority(board, _route_outcome(board, ends, claim=claim, vacate=vacate), build)
+    return results[key]
+
 
 def choose(menu, level, risk, aggression, pending=False, board=None):
     if type(pending) != "bool":
         fail("invalid pending status")
     if not menu:
         fail("empty menu")
+    if pending and board == None:
+        return 0
+    kinds = {move[0]:True for move in menu}
     progress = board.get("progress") if board != None else None
-    ends = _route_context(board) if board != None and any([
-        m[0] in ("road", "recruit", "settle", "move", "progress-play", "progress-build", "progress-remove",
-                 "progress-displace", "progress-retreat", "progress-seat", "progress-knight", "progress-replace") for m in menu
-    ]) else None
+    route_moves = _PENDING_ROUTE_MOVES if pending else _ORDINARY_ROUTE_MOVES + ("progress-play",)
+    ends = _route_context(board) if board != None and any([kind in kinds for kind in route_moves]) else None
     if pending:
         if progress != None and progress.get("phase"):
             return _progress_choice(menu, board, ends, risk)
-        if board != None and any([m[0] == "progress-build" for m in menu]):
+        if board != None and "progress-build" in kinds:
             ranks = _rank(menu, board)
             if ends != None:
                 ranks = [_free_road_value(board, ends, m, n) for m, n in zip(menu, ranks)]
             return ranks.index(max(ranks))
         return 0
-    scores = [score(m[0], level, risk, aggression) for m in menu]
-    tactical = [_ordinary_route(board, ends, m) for m in menu] if ends != None else [0] * len(menu)
+    scores = _scores(level, risk, aggression)
+    for kind in kinds:
+        scores[kind]  # Reject every unknown ordinary action, including after a winning choice.
     placed = board != None and not board["opening"] and "cost" in board
-    buildings = {m[0]: True for m, n in zip(menu, tactical) if m[0] in ("settle", "city", "metropolis") and n >= 0} if placed else {}
-    if 100 in tactical:
-        return tactical.index(100)
+    tactical, buildings = {}, {}
+    if ends != None or placed:
+        for i, move in enumerate(menu):
+            kind = move[0]
+            tactic = _ordinary_route(board, ends, move) if ends != None and kind in _ORDINARY_ROUTE_MOVES else 0
+            if tactic == 100:
+                return i
+            if tactic:
+                tactical[i] = tactic
+            if placed and tactic >= 0 and kind in _BUILDINGS:
+                buildings[kind] = True
+    compare = "settle" in buildings and "city" in buildings
     if buildings and _winning(board, board["player"]):
-        candidates = [m for m, n in zip(menu, tactical) if n >= 0]
-        index = _compare_builds(candidates, board) if "settle" in buildings and "city" in buildings else _first_build(candidates)
+        candidates = [m for i, m in enumerate(menu) if tactical.get(i, 0) >= 0]
+        index = _compare_builds(candidates, board) if compare else _first_build(candidates)
         return menu.index(candidates[index])
-    preferred = _compare_builds(menu, board) if "settle" in buildings and "city" in buildings else -1
-    ranks = _rank(menu, board) if board != None and any([m[0] in ("road", "settle", "city", "metropolis") for m in menu]) else None
-    context = _progress_context(board) if progress != None and any([m[0] == "progress-play" for m in menu]) else None
+    preferred = _compare_builds(menu, board) if compare else -1
+    ranks = _rank(menu, board) if board != None and any([kind in kinds for kind in _BUILDINGS + ("road",)]) else None
+    context = _progress_context(board) if progress != None and "progress-play" in kinds else None
     best, choice = (-1, 0), 0
-    for i, (move, points) in enumerate(zip(menu, scores)):
+    for i, move in enumerate(menu):
+        kind = move[0]
         rank = ranks[i] if ranks != None else 0
-        tactic = tactical[i]
-        if tactic < 0 or (move[0] == "road" and ranks != None and not rank and not tactic):
+        tactic = tactical.get(i, 0)
+        if tactic < 0 or (kind == "road" and ranks != None and not rank and not tactic):
             continue
-        if preferred >= 0 and move[0] in ("settle", "city") and not tactic:
-            if i != preferred and tactical[preferred] >= 0:
+        points = scores[kind]
+        if preferred >= 0 and kind in ("settle", "city") and not tactic:
+            if i != preferred and tactical.get(preferred, 0) >= 0:
                 continue
-            points = max(score("city", level, risk, aggression), score("settle", level, risk, aggression))
-        if context != None and move[0] == "progress-play":
+            points = max(scores["city"], scores["settle"])
+        if context != None and kind == "progress-play":
             points, rank = _cached_progress_play(move[1], board, context, ends, risk)
             if points < 0:
                 continue
@@ -932,7 +1046,10 @@ def trade(view, level, risk, aggression):
         if seat == view["active"]:
             if offer != None:
                 return _resolve_public(view, offer, *_plans(view))
-            if any([m[0] in BUILD_NOW for m in view["menu"]]) or _before_trade(view, risk):
+            for move in view["menu"]:
+                if move[0] in BUILD_NOW:
+                    return None
+            if _before_trade(view, risk):
                 return None
             if view["partners"]:
                 return _propose_public(view, *_plans(view))
@@ -948,16 +1065,20 @@ def trade(view, level, risk, aggression):
 
 def _before_trade(view, risk):
     public = view["board"]
-    menu = view["menu"]
-    cards = [m[1] for m in menu if m[0] == "progress-play"] if "progress" in public else []
-    routes = "route" in public and any([m[0] in ("recruit", "move", "road", "settle") for m in menu])
+    has_progress, has_routes = "progress" in public, "route" in public
+    cards, routes = [], []
+    for move in view["menu"]:
+        if has_routes and move[0] in _ORDINARY_ROUTE_MOVES:
+            routes.append(move)
+        elif has_progress and move[0] == "progress-play":
+            cards.append(move[1])
     if not cards and not routes:
         return False
     board = dict(public, scores=view.get("scores", []), goal=view.get("goal", 0), mine=view["mine"],
                  totals=view.get("totals", []), limits=view.get("limits", []), cost=view["cost"])
     ends = _route_context(board)
-    if routes:
-        for move in menu:
+    if ends != None:
+        for move in routes:
             if _ordinary_route(board, ends, move) >= 17:
                 return True
     if cards:
@@ -1191,7 +1312,7 @@ def _removal_outcome(board, ends, road):
 def _removal_values(menu, board, ends):
     p, roads = board["player"], board["roads"]
     owners = {(a, b):owner for a, b, owner in roads}
-    network, outward, values, targets, _, _, reached = _map(board)
+    network, outward, values, targets, kinds, rolls, reached = _map(board)
     # Compare moving a low-value branch to a productive expansion. Keep
     # connections that already reach a productive site.
     alternate = []
@@ -1215,11 +1336,12 @@ def _removal_values(menu, board, ends):
                 for v in (a, b):
                     if (not board["sites"][v][0] and ends["ends"][v].get(owner, 0) == 1 and
                         not any([board["sites"][y if x == v else x][1] for x, y in board["edges"] if v in (x, y)])):
-                        denies = max(denies, min(25, values[v]))
+                        denies = max(denies, min(25, _settlement_rank(board, v, kinds, rolls, values)))
             ranked[i] = tactic * 7 + min(6, threat) if tactic else denies
         else:
             exposed = (a, b) if ends == None else [v for v in (a, b) if ends["ends"][v].get(p, 0) == 1 and not board["sites"][v][0]]
-            loss = max([0] + [values[v] if v in reached else max([0] + [targets[n] // 2 for n in outward[v]]) for v in exposed])
+            loss = max([0] + [_settlement_rank(board, v, kinds, rolls, values) if v in reached else
+                              max([0] + [targets[n] // 2 for n in outward[v]]) for v in exposed])
             lost_length = -outcome[1]
             price = 3 * lost_length if ends != None and board["route"]["lengths"][p] >= 4 else 0
             options = [(value, x, y) for value, src, x, y in alternate if src not in exposed and (x, y) != (a, b)]

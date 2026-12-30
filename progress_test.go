@@ -567,3 +567,197 @@ func TestKnightCardScoreTransfers(t *testing.T) {
 		})
 	}
 }
+
+// specscore:verifies feature/scout#ac:routes
+func TestKnightRouteCacheOnDecision(t *testing.T) {
+	globals, oracle := progressScript(t)
+	worker := &starlark.Thread{Name: t.Name()}
+	worker.SetMaxExecutionSteps(100000)
+	decode, _ := sj.Module.Attr("decode")
+	call := func(fn starlark.Value, args ...starlark.Value) starlark.Value {
+		t.Helper()
+		out, err := starlark.Call(worker, fn, args, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	value := func(x any) starlark.Value {
+		t.Helper()
+		data, err := json.Marshal(x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call(decode, starlark.String(data))
+	}
+	set := func(dict *starlark.Dict, key string, val starlark.Value) {
+		t.Helper()
+		if err := dict.SetKey(starlark.String(key), val); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var exactCalls int
+	counted := starlark.NewBuiltin("counted_route_length", func(th *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		exactCalls++
+		return starlark.Call(th, oracle, args, kwargs)
+	})
+	project := func(board object) (*starlark.Dict, *starlark.Dict) {
+		projected := value(board).(*starlark.Dict)
+		cache := starlark.NewDict(0)
+		set(projected, "routeLength", counted)
+		set(projected, "routeCache", cache)
+		return projected, cache
+	}
+
+	board := progressFixture()
+	board["roads"] = [][3]int{{0, 3, 1}, {3, 5, 1}, {5, 7, 1}, {5, 9, 1}, {9, 11, 1},
+		{4, 7, 2}, {7, 11, 2}, {11, 12, 2}, {12, 13, 2}, {12, 15, 2}, {15, 18, 2}, {8, 13, 3}, {13, 14, 3}}
+	edges := make([][2]int, 0, len(board["roads"].([][3]int)))
+	for _, road := range board["roads"].([][3]int) {
+		edges = append(edges, [2]int{road[0], road[1]})
+	}
+	board["edges"] = edges
+	board["route"] = object{"holder": 2, "lengths": []int{0, 4, 5, 2}, "minimum": 5, "points": 2}
+	sites, knights := board["sites"].([][2]int), progressFacts(board)["knights"].([][]command)
+	sites[3], sites[10], sites[11] = [2]int{1, 0}, [2]int{}, [2]int{}
+	knights[3], knights[9], knights[10], knights[11] = []command{{31, 1, true}}, []command{{91, 1, true}}, []command{}, []command{}
+	menu := []command{{"wait"}, {"move", 3, 7, 31}, {"move", 9, 7, 91}, {"move", 9, 11, 91}}
+	view := value(object{
+		"seat": 1, "active": 1, "menu": menu, "partners": []int{2, 3}, "market": object{"offer": nil},
+		"scores": board["scores"], "goal": board["goal"], "totals": board["totals"], "mine": board["mine"],
+		"cost": board["cost"], "limits": board["limits"],
+	}).(*starlark.Dict)
+	projected, cache := project(board)
+	set(view, "board", projected)
+	setting := starlark.MakeInt(2)
+	start := worker.ExecutionSteps()
+	if got := call(globals["trade"], view, setting, setting, setting); got != starlark.None || exactCalls != 1 {
+		t.Fatalf("trade chose %v with %d exact calls, want no offer and one call", got, exactCalls)
+	}
+	if got := call(globals["choose"], value(menu), setting, setting, setting, starlark.False, projected); got.String() != "3" || exactCalls != 2 {
+		t.Fatalf("chooser chose %v with %d cumulative calls, want the stronger cut and two calls", got, exactCalls)
+	}
+	graphs, _, err := cache.Get(starlark.String("roadGraphs"))
+	if err != nil || graphs.(*starlark.Dict).Len() != 1 {
+		t.Fatalf("the two distinct blockers should share one rival road graph, got %v, %v", graphs, err)
+	}
+	t.Logf("trade and choice used %d exact calls and %d steps for two blocker positions", exactCalls, worker.ExecutionSteps()-start)
+
+	// A later turn has a different occupied corner. The same move no longer
+	// cuts a qualifying route, so the previous decision's result cannot apply.
+	sites[7], knights[7] = [2]int{1, 0}, []command{{71, 2, true}}
+	board["route"] = object{"holder": 0, "lengths": []int{0, 4, 4, 2}, "minimum": 5, "points": 2}
+	board["scores"] = []int{0, 4, 6, 6}
+	projected, _ = project(board)
+	worker.SetMaxExecutionSteps(worker.ExecutionSteps() + 100000)
+	if got := call(globals["choose"], value([]command{{"wait"}, {"move", 9, 11, 91}}), setting, setting, setting, starlark.False, projected); got.String() != "0" || exactCalls != 3 {
+		t.Fatalf("changed blocker chose %v with %d cumulative calls, want wait and one fresh exact call", got, exactCalls)
+	}
+}
+
+// specscore:verifies feature/scout#ac:routes
+func TestManyKnightManeuversKeepTacticalChoice(t *testing.T) {
+	globals, oracle := progressScript(t)
+	board := progressFixture()
+	roads := [][3]int{{0, 3, 1}, {3, 5, 1}, {5, 9, 1}, {9, 10, 1}, {10, 12, 1}, {12, 14, 1}, {14, 16, 1}, {16, 17, 1}, {17, 18, 1}, {18, 19, 1}, {3, 7, 1},
+		{1, 4, 2}, {1, 7, 2}, {6, 7, 2}, {6, 11, 2}, {11, 15, 2}, {8, 13, 3}}
+	edges := make([][2]int, 0, len(roads))
+	for _, road := range roads {
+		edges = append(edges, [2]int{road[0], road[1]})
+	}
+	board["roads"], board["edges"], board["stock"] = roads, edges, 4
+	board["route"] = object{"holder": 1, "lengths": []int{0, 10, 5, 1}, "minimum": 5, "points": 2}
+	sites, knights := board["sites"].([][2]int), progressFacts(board)["knights"].([][]command)
+	progressFacts(board)["levels"].([][3]int)[1][1] = 3
+	moves := []command{{"wait"}}
+	sources, destinations := []int{3, 5, 9, 10, 12, 14}, []int{16, 17, 18, 19, 7}
+	for i, v := range sources {
+		id := i + 1
+		sites[v], knights[v] = [2]int{1, 0}, []command{{id, 1 + i/2, true}}
+		for _, dst := range destinations {
+			moves = append(moves, command{"move", v, dst, id})
+		}
+	}
+	cards := []command{{"progress-play", "right-of-way"}, {"progress-play", "paver-crews"},
+		{"progress-play", "bastion-works"}, {"progress-play", "convoy-license"}}
+	small := slices.Concat([]command{{"wait"}, {"move", sources[0], 7, 1}}, cards)
+	base := progressChoice(t, globals, oracle, board, false, small, 1)
+	dense := progressChoice(t, globals, oracle, board, false, slices.Concat(moves, cards), len(destinations))
+	if dense > base+6000 {
+		t.Fatalf("the larger menu used %d more steps than the same tactical choice in the small menu", dense-base)
+	}
+	t.Logf("adding 29 knight maneuvers used %d additional steps", dense-base)
+}
+
+// specscore:verifies feature/scout#ac:progress
+func TestMenuOnlyProviderPendingChoice(t *testing.T) {
+	globals, _ := progressScript(t)
+	setting := starlark.MakeInt(2)
+	menu := starlark.Tuple{starlark.None, starlark.String("opaque-provider-choice")}
+	out, err := starlark.Call(&starlark.Thread{Name: t.Name()}, globals["choose"],
+		starlark.Tuple{menu, setting, setting, setting, starlark.True}, nil)
+	if err != nil || out.String() != "0" {
+		t.Fatalf("legacy pending menu chose %v, %v", out, err)
+	}
+}
+
+// specscore:verifies feature/scout#ac:routes
+func TestRouteSectionReuseAcrossSplitJoinAndNewRoad(t *testing.T) {
+	globals, oracle := progressScript(t)
+	var scoredEdges []int
+	counted := starlark.NewBuiltin("counted_route_length", func(th *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		scoredEdges = append(scoredEdges, starlark.Len(args.Index(0)))
+		return starlark.Call(th, oracle, args, kwargs)
+	})
+	const fixture = `
+sites = [(2,1),(0,0),(1,0),(0,0),(0,0),(0,0),(0,0),(2,1),(0,0),(0,0),(0,0)]
+roads = [[0,1,2],[1,2,2],[2,3,2],[3,4,2],[7,8,2],[8,9,2],[8,10,2]]
+board = {"player":2,"sites":sites,"roads":roads,"opening":False,"routeLength":oracle,
+         "route":{"holder":0,"lengths":[0,0,2],"minimum":5,"points":2}}
+cache = _route_context(board)
+base = _road_sections(board, cache, sites, 2)
+original = _trial_length(board, cache, sites, 2, (), (), ())
+
+def with_owner(v, owner):
+    changed = list(sites)
+    changed[v] = (owner, 0)
+    return changed
+
+def by_corner(sections, v):
+    return [s for s in sections if v in s["corners"]][0]
+
+blocked = with_owner(1, 1)
+split = _road_sections(board, cache, blocked, 2, (1,))
+shortened = _trial_length(board, cache, blocked, 2, (), (), (1,))
+opened = with_owner(2, 0)
+joined = _road_sections(board, cache, opened, 2, (2,))
+lengthened = _trial_length(board, cache, opened, 2, (), (), (2,))
+with_road = _added_road_sections(board, cache, 2, (4,7), ())
+road_length = _trial_length(board, cache, sites, 2, (4,7), (), ())
+unchanged_fork = (by_corner(base, 8), by_corner(split, 8), by_corner(joined, 8))
+untouched_by_road = (by_corner(base, 0), with_road[0])
+counts = (len(base), len(split), len(joined), len(with_road))
+lengths = (original, shortened, lengthened, road_length)
+`
+	worker := &starlark.Thread{Name: t.Name()}
+	worker.SetMaxExecutionSteps(100000)
+	result, err := starlark.ExecFileOptions(&syntax.FileOptions{}, worker, "route_sections.star", fixture, starlark.StringDict{
+		"oracle": counted, "_route_context": globals["_route_context"], "_road_sections": globals["_road_sections"],
+		"_added_road_sections": globals["_added_road_sections"], "_trial_length": globals["_trial_length"],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["counts"].String() != "(3, 4, 2, 2)" || result["lengths"].String() != "(2, 2, 4, 5)" {
+		t.Fatalf("section counts %v and route lengths %v", result["counts"], result["lengths"])
+	}
+	unchanged := result["unchanged_fork"].(starlark.Tuple)
+	left := result["untouched_by_road"].(starlark.Tuple)
+	if unchanged[0] != unchanged[1] || unchanged[0] != unchanged[2] || left[0] != left[1] {
+		t.Fatal("an unaffected section was rebuilt")
+	}
+	if !slices.Equal(scoredEdges, []int{3, 6}) {
+		t.Fatalf("sent sections of size %v to the exact scorer, want the unchanged fork once and the joined road section once", scoredEdges)
+	}
+	t.Logf("four projections shared their unaffected sections and scored only %v roads in their two exact calls", scoredEdges)
+}
