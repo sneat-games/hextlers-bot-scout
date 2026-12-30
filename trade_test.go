@@ -29,12 +29,28 @@ func TestMarketProofs(t *testing.T) {
 #print axioms Market.keepSupply
 #print axioms Market.lotWidth
 #print axioms Market.supplies
+#print axioms Board.contestedValue
+#print axioms Market.peerPriceBounds
+#print axioms Market.wealthOrdering
+#print axioms Market.coverShortfall
+#print axioms Market.keepFunded
+#print axioms Market.preferNonrival
+#print axioms Market.preferLowerScore
+#print axioms Market.preferCheaper
 `...))
 	report, err := cmd.CombinedOutput()
 	const want = "'Market.once' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
 		"'Market.keepSupply' depends on axioms: [propext, Quot.sound]\n" +
 		"'Market.lotWidth' depends on axioms: [propext]\n" +
-		"'Market.supplies' does not depend on any axioms\n"
+		"'Market.supplies' does not depend on any axioms\n" +
+		"'Board.contestedValue' depends on axioms: [propext]\n" +
+		"'Market.peerPriceBounds' depends on axioms: [propext]\n" +
+		"'Market.wealthOrdering' depends on axioms: [propext, Quot.sound]\n" +
+		"'Market.coverShortfall' depends on axioms: [propext, Quot.sound]\n" +
+		"'Market.keepFunded' depends on axioms: [propext, Quot.sound]\n" +
+		"'Market.preferNonrival' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Market.preferLowerScore' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Market.preferCheaper' depends on axioms: [propext]\n"
 	if err != nil || string(report) != want {
 		t.Fatalf("unexpected Lean proof audit: %v\n%s", err, report)
 	}
