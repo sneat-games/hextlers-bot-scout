@@ -8,7 +8,7 @@ Scout builds a wall in preference to waiting. When discarding, it takes the firs
 
 Before rolling, Scout plays Emergency Timber when offered. It scores the card at 9 and keeping it at 1. The host controls eligibility. After the roll the same wait option ends the turn.
 
-Scout revision 9 scores legal progress card plays at 8 and activating a knight the same as promoting one. When the game asks Scout to resolve a dedicated progress choice, it takes the provider's first legal option from its own menu except when ranking free roads with a public board.
+In placed matches, Scout can use the public route award to select legal knight moves, settlements and roads. It uses public Cities & Knights context to decide whether to play a progress card and resolves pending choices from the deciding seat's permitted menu. The [card scenarios](progress_test.go) cover each playable card, including a reason to save it, and test required responses and contested route choices. Public Archive and Civic Charter award their points on draw.
 
 Scout scores city improvements and farms at 10 and settlements at 11. When improvements tie for the highest score, it takes the earliest offer regardless of track or level. At Bold risk a road scores 11, so building roads can delay an improvement. With Iron World enabled, the game only offers affordable moves. When Standard supplies public build context and both a settlement and a city upgrade are legal, Scout compares the added production, coverage and risk that a rival will take the settlement site. Scout takes a winning build when it can.
 
