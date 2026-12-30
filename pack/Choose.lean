@@ -321,11 +321,59 @@ def compareViews : IO Unit := do
     IO.println (trade v).compress
 end Market
 
+-- specscore:formalizes feature/scout#req:progress
+namespace Progress
+
+def timing (priority : Int) (benefit : Int) : Int × Int :=
+  if benefit > 0 then (priority, benefit) else (-1, 0)
+
+theorem conserve (priority benefit : Int) (unhelpful : benefit ≤ 0) :
+    timing priority benefit = (-1, 0) := by
+  have noGain : ¬ benefit > 0 := by omega
+  simp [timing, noGain]
+
+theorem play (priority benefit : Int) (helpful : benefit > 0) :
+    timing priority benefit = (priority, benefit) := by
+  simp [timing, helpful]
+
+end Progress
+
+-- specscore:formalizes feature/scout#req:routes
+namespace ScoredRoute
+
+def holder (lengths : List Nat) (incumbent minimum : Nat) : Nat :=
+  let high := lengths.foldl max 0
+  let leaders := lengths.zipIdx.filterMap (fun entry =>
+    if entry.2 > 0 && entry.1 == high then some entry.2 else none)
+  if high < minimum then 0
+  else if leaders.contains incumbent then incumbent
+  else match leaders with
+    | [leader] => leader
+    | _ => 0
+
+theorem belowMinimum : holder [0, 4, 4, 0] 2 5 = 0 := by decide
+theorem incumbentTie : holder [0, 5, 5, 0] 2 5 = 2 := by decide
+theorem tiedWithoutIncumbent : holder [0, 5, 3, 5] 2 5 = 0 := by decide
+theorem uniqueAfterCut : holder [0, 5, 4, 3] 2 5 = 1 := by decide
+
+end ScoredRoute
+
 def main (args : List String) : IO Unit := do
   if args == ["board"] then
     for n in Board.examples do IO.println n
     return
   if args == ["market"] then return ← Market.compareViews
+  if args == ["tactics"] then
+    for priority in [8, 12, 100] do
+      for benefit in [-4, 0, 1, 9] do
+        let (points, rank) := Progress.timing priority benefit
+        IO.println s!"{points}:{rank}"
+    for first in [3:7] do
+      for second in [3:7] do
+        for third in [3:7] do
+          for incumbent in [0:4] do
+            IO.println (ScoredRoute.holder [0, first, second, third] incumbent 5)
+    return
   if args == ["public-prices"] then
     for wanted in [1:4] do
       for ours in [0:11] do
