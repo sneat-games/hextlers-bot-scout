@@ -124,6 +124,12 @@ def _winning(view, seat):
     goal = view.get("goal", 0)
     return goal > 0 and _seat_value(view, "scores", seat) + 1 >= goal
 
+def _sole_win(view):
+    seat = view["seat"]
+    score_after = _seat_value(view, "scores", seat) + 1
+    return (_winning(view, seat) and
+            all([n < score_after for i, n in enumerate(view.get("scores", [])) if i != seat]))
+
 def _build_sites(board):
     player, sites = board["player"], board["sites"]
     adjacent = [[] for _ in sites]
@@ -137,15 +143,18 @@ def _build_sites(board):
     for a, b, owner in board["roads"]:
         ends[a][owner], ends[b][owner] = True, True
     legal = [e if not owner else {owner: True} if owner in e else {} for (owner, _), e in zip(sites, ends)]
-    villages, upgrades, rivals, builds = [], [], {}, {}
+    villages, upgrades, rivals, builds = [], {"city": [], "metropolis": []}, {}, {}
     expansion = board.get("mode") == "expansion"
+    metropolis_unlocked = board.get("metropolisUnlocked", False)
     for v, (owner, home) in enumerate(sites):
         if home == 1:
             builds.setdefault(owner, {})["city"] = True
             if owner == player:
-                upgrades.append(v)
-        elif expansion and home == 2:
+                upgrades["city"].append(v)
+        elif expansion and home == 2 and (owner != player or metropolis_unlocked):
             builds.setdefault(owner, {})["metropolis"] = True
+            if owner == player:
+                upgrades["metropolis"].append(v)
         if home or v in blocked:
             continue
         for seat in legal[v]:
@@ -314,7 +323,7 @@ def _resolve(mine, market, offer, view=None, rivals={}, builds={}):
         if reply == None:
             continue
         give, take = reply
-        if view != None and (_helps_build(view, peer, give, take, builds) and _winning(view, peer)):
+        if view != None and _avoid_partner(view, peer, give, take, builds, False):
             continue
         valid, price = True, 0
         for i in CARDS:
@@ -325,7 +334,7 @@ def _resolve(mine, market, offer, view=None, rivals={}, builds={}):
                     valid = False
                 price += give[i]
         if valid and 0 < price and price < 5:
-            key = (-price,) if view == None else (-price, peer not in rivals, -_seat_value(view, "scores", peer), -peer)
+            key = (-price,) if view == None else (-_leader_risk(view, peer), -price, peer not in rivals, -_seat_value(view, "scores", peer), -peer)
             if best == None or key > best:
                 winner, best = peer, key
     if winner != None:
@@ -346,7 +355,7 @@ def _plans(view):
     sites, upgrades, rivals, builds = _build_sites(board)
     kinds, rolls = _coverage(board)
     plans = []
-    for kind, choices in (("settle", sites), ("city", upgrades)):
+    for kind, choices in (("settle", sites), ("city", upgrades["city"]), ("metropolis", upgrades["metropolis"])):
         if not choices or kind not in costs:
             continue
         cost = list(costs[kind])
@@ -359,31 +368,101 @@ def _plans(view):
 
 def _helps_build(view, peer, give, take, builds, only_settlement=False):
     unknown = view["totals"][peer] - _count(take)
+    costs = view.get("opponentCost", view["cost"])
     for kind in builds.get(peer, {}):
-        cost = view["cost"].get(kind)
+        cost = costs.get(kind)
         if cost and (not only_settlement or kind == "settle"):
             missing = _count(_deficit(give, cost))
             if missing < _count(cost) and missing <= unknown:
                 return True
     return False
 
+def _leader_risk(view, peer):
+    points, goal = _seat_value(view, "scores", peer), view.get("goal", 0)
+    gap = points - _seat_value(view, "scores", view["seat"])
+    if not goal or 3 * points < 2 * goal or gap < 2:
+        return 0
+    field = max([n for i, n in enumerate(view["scores"]) if i != peer])
+    if points < field:
+        return 0
+    return 1 + gap // 2 + points - field
+
+def _avoid_partner(view, peer, give, take, builds, wins):
+    if wins:
+        return False
+    if _winning(view, peer):
+        return True
+    risk = _leader_risk(view, peer)
+    if risk >= 4 and view["goal"] - _seat_value(view, "scores", peer) <= 2:
+        return True
+    return risk > 0 and _helps_build(view, peer, give, take, builds)
+
 def _surplus(mine, cost, kinds):
     return [max(0, mine[i] - cost[i]) if i < len(TARGET) and i in kinds else 0 for i in CARDS]
 
-def _payment(spare, price):
+def _resource_weights(view):
+    board, market = view["board"], view["market"]
+    weights = [4, 4, 4, 4, 4, 3, 5, 5, 5]
+    if board.get("mode") == "expansion":
+        weights[4] += 2
+    income = [0] * len(CARDS)
+    for v, (owner, home) in enumerate(board["sites"]):
+        if owner == view["seat"] and home:
+            for kind, roll, _ in board["income"][v]:
+                income[kind] += home * min(roll - 1, 13 - roll)
+    peak = max(income)
+    if len([n for n in income if n]) >= 2:
+        for i in market["kinds"]:
+            if i < len(TARGET):
+                if not income[i]:
+                    weights[i] += 3
+                elif 3 * income[i] <= peak:
+                    weights[i] += 1
+    if view["seat"] == view["active"]:
+        for i, rate in enumerate(market.get("rates", [])):
+            if rate in (2, 3) and view["mine"][i] >= rate:
+                weights[i] += 4 - rate
+    return weights
+
+def _marginal(weight, available):
+    return weight - min(2, max(0, available - 1))
+
+def _payment(spare, price, weights):
     give, left = [0] * len(CARDS), spare[:]
     for _ in range(price):
-        n = max(left)
-        if not n:
+        choices = [(_marginal(weights[i], n), -n, i) for i, n in enumerate(left) if n]
+        if not choices:
             return None
-        i = left.index(n)
+        _, _, i = min(choices)
         give[i] += 1
         left[i] -= 1
     return give
 
+def _worth_paying(give, take, available, weights):
+    paid, benefit, dearest = 0, 0, 0
+    for i in CARDS:
+        n = give[i]
+        benefit += weights[i] * take[i]
+        if n:
+            left = available[i] - n
+            abundant = min(n, max(0, available[i] - 2))
+            one_spare = int(left <= 1 and available[i] >= 2)
+            paid += n * weights[i] - 2 * abundant - one_spare
+            dearest = max(dearest, _marginal(weights[i], left + 1))
+    return dearest < 6 or paid <= benefit + 2
+
 def _peer_price(wanted, ours, theirs):
     step = 1 if ours >= theirs + 3 else -1 if theirs >= ours + 3 else 0
     return max(1, min(3, wanted + step))
+
+def _opening_price(wanted):
+    return max(1, wanted - 1)
+
+def _price_ceiling(view, wanted, received, ours, theirs, wins):
+    limit = _seat_value(view, "limits", view["seat"])
+    # A three-for-two that funds a build may shed the last exposed card.
+    sheds_exposure = wanted == 2 and received == 2 and limit > 0 and ours - 1 == limit
+    return 3 if wins or sheds_exposure else max(2, _peer_price(wanted, ours, theirs))
 
 def _discard_risk(view, seat, before, after):
     limit = _seat_value(view, "limits", seat)
@@ -412,19 +491,36 @@ def _first_kind(lot):
             return i
     return 0
 
+def _safe_audience(view, peers, give, take, builds, wins):
+    audience, level = [], None
+    price, wanted, ours = _count(give), _count(take), _count(view["mine"])
+    for peer in peers:
+        theirs = view["totals"][peer]
+        if theirs < wanted or price > _price_ceiling(view, wanted, wanted, ours, theirs, wins):
+            continue
+        if _avoid_partner(view, peer, give, take, builds, wins):
+            continue
+        risk = _leader_risk(view, peer)
+        if level == None or risk < level:
+            audience, level = [], risk
+        if risk == level:
+            audience.append(peer)
+    return audience
+
 def _propose_public(view, plans, rivals, builds):
     market, mine, peers = view["market"], view["mine"], view["partners"]
     candidates = [p for p in plans if p[3] in (1, 2, 3) and not any(p[2][len(TARGET):])]
-    wins = _winning(view, view["seat"])
+    wins = _sole_win(view)
     if not candidates:
-        legacy = _propose(view)
-        if legacy == None or legacy[0] != "offer" or wins:
+        legacy = _propose(dict(view, partners = []) if market.get("used", []) else view)
+        if legacy == None or legacy[0] != "offer":
             return legacy
-        give, take = legacy[2:4]
-        audience = [p for p in peers if not (_winning(view, p) and _helps_build(view, p, give, take, builds))]
-        return legacy[:4] + [audience] if audience else None
-    best, action, bank_key, bank = None, None, None, None
-    ours = _count(mine)
+        audience = _safe_audience(view, peers, legacy[2], legacy[3], builds, False)
+        return legacy[:4] + [audience] if audience else _propose(dict(view, partners = []))
+    best, target, bank_key, bank = None, None, None, None
+    sent = market["sent"]
+    can_post = sent < 3 and not market.get("used", [])
+    weights = _resource_weights(view)
     for value, cost, want, wanted in candidates:
         if any([want[i] and i not in market["kinds"] for i in CARDS]):
             continue
@@ -434,30 +530,31 @@ def _propose_public(view, plans, rivals, builds):
             key = (bool(bank_price), value)
             if bank_key == None or key > bank_key:
                 bank_key, bank = key, fallback
-        if market["sent"]:
+        opening = _opening_price(wanted)
+        if not can_post or (bank_price and opening >= bank_price):
             continue
-        ceiling = min(3, _count(spare))
-        for price in range(max(1, wanted - 1), min(3, wanted + 1) + 1):
-            if bank_price and price >= bank_price:
-                continue
-            give = _payment(spare, price)
-            if give == None:
-                continue
-            audience, pair = [], None
-            for peer in peers:
-                theirs = view["totals"][peer]
-                if theirs < wanted or min(ceiling, _peer_price(wanted, ours, theirs)) != price:
-                    continue
-                if not wins and _winning(view, peer) and _helps_build(view, peer, give, want, builds):
-                    continue
-                audience.append(peer)
-                risk = _discard_risk(view, peer, theirs, theirs + price - wanted)
-                key = (value, peer not in rivals, -_seat_value(view, "scores", peer), -risk, -price)
-                if pair == None or key > pair:
-                    pair = key
-            if pair != None and (best == None or pair > best):
-                best, action = pair, ["offer", market["rev"], give, want, audience]
-    return action if action != None else bank
+        give = _payment(spare, opening, weights)
+        if give == None:
+            continue
+        audience = _safe_audience(view, peers, give, want, builds, wins)
+        if not audience:
+            continue
+        preference = max([(p not in rivals, -_seat_value(view, "scores", p)) for p in audience])
+        key = (-_leader_risk(view, audience[0]), value, preference, -opening)
+        if best == None or key > best:
+            best, target = key, (want, spare, opening, bank_price, audience, give)
+    if target != None:
+        want, spare, opening, quote, audience, give = target
+        if not sent:
+            return ["offer", market["rev"], give, want, audience]
+        price = opening + sent
+        if price <= 3 and (not quote or price < quote):
+            give = _payment(spare, price, weights)
+            if give != None and (wins or _worth_paying(give, want, spare, weights)):
+                audience = _safe_audience(view, audience, give, want, builds, wins)
+                if audience:
+                    return ["offer", market["rev"], give, want, audience]
+    return bank
 
 def _valid_terms(give, take, kinds):
     return (len(give) == len(CARDS) and len(take) == len(CARDS) and any(give) and any(take) and
@@ -468,7 +565,7 @@ def _after(mine, pay, receive):
         return None
     return [n - pay[i] + receive[i] for i, n in enumerate(mine)]
 
-def _safe_reply(view, give, take, plans, rivals, builds):
+def _safe_reply(view, give, take, plans, rivals, builds, weights):
     market, mine, seat = view["market"], view["mine"], view["seat"]
     if not _valid_terms(give, take, market["kinds"]):
         return False
@@ -476,7 +573,7 @@ def _safe_reply(view, give, take, plans, rivals, builds):
     if after == None:
         return False
     active = view["active"]
-    if _winning(view, active) and _helps_build(view, active, take, give, builds):
+    if _avoid_partner(view, active, take, give, builds, False):
         return False
     if active in rivals and _helps_build(view, active, take, give, builds, only_settlement=True):
         return False
@@ -498,10 +595,12 @@ def _safe_reply(view, give, take, plans, rivals, builds):
         return False
     if any([take[i] and mine[i] <= take[i] for i in CARDS]):
         return False
+    if not _worth_paying(take, give, mine, weights):
+        return False
     theirs = view["totals"][view["active"]]
     return gain >= price or (progress and ours >= theirs + 3 and price == gain + 1)
 
-def _funding_counter(view, give, take, plans, rivals, builds):
+def _funding_counter(view, give, take, plans, rivals, builds, weights):
     mine, market = view["mine"], view["market"]
     if _count(give) > _count(take) or view["totals"][view["active"]] < 1:
         return None
@@ -519,20 +618,23 @@ def _funding_counter(view, give, take, plans, rivals, builds):
         for j in market["kinds"]:
             if take[j] and mine[j] > cost[j] and i != j:
                 get, pay = _lot(i, 1), _lot(j, 1)
-                if _safe_reply(view, get, pay, plans, rivals, builds):
+                if _safe_reply(view, get, pay, plans, rivals, builds, weights):
                     return [get, pay]
     return None
 
 def _respond_public(view, offer, plans, rivals, builds):
     mine, seat, market = view["mine"], view["seat"], view["market"]
+    if _winning(view, view["active"]):
+        return ["pass", market["rev"], seat]
     give, take = offer["give"], offer["take"]
-    if "flex" not in offer and _safe_reply(view, give, take, plans, rivals, builds):
-        counter = _funding_counter(view, give, take, plans, rivals, builds)
+    weights = _resource_weights(view)
+    if "flex" not in offer and _safe_reply(view, give, take, plans, rivals, builds, weights):
+        counter = _funding_counter(view, give, take, plans, rivals, builds, weights)
         if counter != None:
             give, take = counter
         return ["reply", market["rev"], seat, give, take]
     legacy = _respond(mine, seat, market, offer)
-    if legacy[0] == "reply" and _safe_reply(view, legacy[3], legacy[4], plans, rivals, builds):
+    if legacy[0] == "reply" and _safe_reply(view, legacy[3], legacy[4], plans, rivals, builds, weights):
         return legacy
     if "flex" not in offer:
         # Try another one-card counter if the first kind is reserved.
@@ -541,7 +643,7 @@ def _respond_public(view, offer, plans, rivals, builds):
                 for j in market["kinds"]:
                     if take[j] and mine[j]:
                         get, pay = _lot(i, 1), _lot(j, 1)
-                        if _safe_reply(view, get, pay, plans, rivals, builds):
+                        if _safe_reply(view, get, pay, plans, rivals, builds, weights):
                             return ["reply", market["rev"], seat, get, pay]
     return ["pass", market["rev"], seat]
 
@@ -555,10 +657,12 @@ def _resolve_public(view, offer, plans, rivals, builds):
     for value, cost, want, wanted in plans:
         if wanted in (1, 2, 3) and all([want[i] <= offer["take"][i] for i in CARDS]):
             bank, _ = _bank_plan(market, _surplus(mine, cost, market["kinds"]), want, wanted)
-            targets.append((value, cost, bank))
+            targets.append((value, cost, want, wanted, bank))
     if not targets:
         return _resolve(mine, market, offer, view, rivals, builds)
-    wins = _winning(view, view["seat"])
+    wins = _sole_win(view)
+    weights = _resource_weights(view)
+    ours = _count(mine)
     for peer in peers:
         reply = answers[str(peer)]
         if reply == None:
@@ -568,20 +672,29 @@ def _resolve_public(view, offer, plans, rivals, builds):
             continue
         price, gain = _count(give), _count(take)
         theirs = view["totals"][peer]
-        if gain > theirs or price > 3 or (price > gain + 1 and not wins):
+        if gain > theirs or (price > gain + 1 and not wins):
             continue
-        if not wins and _winning(view, peer) and _helps_build(view, peer, give, take, builds):
+        if _avoid_partner(view, peer, give, take, builds, wins):
             continue
         after = _after(mine, give, take)
         if after == None:
             continue
-        for value, cost, bank in targets:
+        for value, cost, want, wanted, bank in targets:
+            if price > _price_ceiling(view, wanted, gain, ours, theirs, wins):
+                continue
             if (bank and price >= bank) or any(_deficit(after, cost)):
                 continue
+            spare = [max(0, n - cost[i]) for i, n in enumerate(mine)]
+            if not wins and price > _opening_price(wanted) and not _worth_paying(give, take, spare, weights):
+                continue
             risk = _discard_risk(view, peer, theirs, theirs - gain + price)
-            key = (value, -price, peer not in rivals, -_seat_value(view, "scores", peer), -risk, gain, -peer)
+            key = (-_leader_risk(view, peer), value, -price, peer not in rivals, -_seat_value(view, "scores", peer), -risk, gain, -peer)
             if best == None or key > best:
                 best, winner = key, peer
+    if winner != None and not wins and _leader_risk(view, winner):
+        retry = _propose_public(view, plans, rivals, builds)
+        if retry != None and retry[0] == "offer" and not _leader_risk(view, retry[4][0]):
+            winner = None
     return ["cancel", market["rev"]] if winner == None else ["accept", market["rev"], winner]
 
 def trade(view, level, risk, aggression):
