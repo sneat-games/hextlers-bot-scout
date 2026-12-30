@@ -11,7 +11,7 @@ status: Implementing
 
 ## Summary
 
-Choose an ordinary action from a visible menu and negotiate exchanges with other seats or the bank.
+Choose legal actions, including scored route tactics and Cities & Knights progress cards, and negotiate exchanges with other seats or the bank.
 
 ## Problem
 
@@ -33,9 +33,49 @@ After setup, when the public board includes the applicable build costs and both 
 
 Score a wall at 9. On a seven, the host may instead offer only mandatory discards. Score each discard at 1 and take the first menu entry each time, so the provider can put the most plentiful kind first. Never infer the contents of other hands.
 
-Score a legal progress card play (`progress-play`) at 8, including before the roll. Score knight activation (`activate`) at `4 + 2 × aggression`, the same as promotion. Score by action kind, independent of the card ID or knight location.
+With a legacy menu, score progress card play at 8 and score activation at `4 + 2 × aggression`, the same as promotion. A dedicated menu requires at least one entry. Use its first entry in the legacy format, with the established public board ranking for optional free roads. The host samples any required randomness when committing the selected move.
 
-A provider may interrupt a turn with a dedicated progress choice, including one for another seat. For optional free roads call `choose(menu,level,risk,aggression,pending=True,board=board)` with pass at index zero. Use the same path scoring, exclude destinations adjacent to an already reached productive settlement site, and pass if no path qualifies. Otherwise the host calls `choose(menu,level,risk,aggression,pending=True)` with only the responder's fresh legal menu. Require at least one choice and select index zero. The provider orders that menu, so Scout does not need to understand its choice names, private payloads or randomness. The host supplies any required samples when committing the selected choice.
+#### REQ: routes
+
+For placed matches with scored routes, the host may include public `route` with `holder`, seat-indexed `lengths`, `minimum` and `points`. Zero represents no holder. The public `routeLength(roads, sites, seat)` function computes the applicable route rule on a projected board. Its inputs describe roads and site owners. An optional per-operation `routeCache` permits memoizing projections across trade and ordinary choice. Keep the board facts and menu read-only. Read the current knight count at a source to determine whether moving one leaves it occupied.
+
+Compare legal recruitment, knight movement, settling and road construction with the current title. Prefer a move that wins the game or claims the title, or blocks the incumbent at a junction. Consider the underlying production and road goals when scores are close. Preserve an owned title and avoid awarding a rival a sole win. The scoring forecast retains a qualifying incumbent tied for longest, awards a sole leader, and otherwise leaves the title vacant. During market decisions, defer a new proposal when a legal tactical move would secure or break the award.
+
+Right of Way uses only legal open road choices and values an opponent's lost title or shortened qualifying route. If a qualifying tie leaves the title vacant, a removal can award its points to the remaining sole qualifying leader. A field entirely below the minimum leaves the title vacant. Moving an owned road requires a better replacement, such as a productive new branch or a path to the title. Preserve already connected productive sites. Check the two least damaging candidate removals and up to four plausible replacement edges each for a title opportunity, then rank the legal replacement again from the board after removal. Paver Crews also values a legal free road that claims the title. Bound additions by connected road capacity and cache equivalent affected-seat graphs. A road group without a fork uses all its edges. For other groups, reserve work before calling the exact scorer. Conserve optional cuts and relocations when the reserve cannot establish that they are safe.
+
+#### REQ: progress
+
+The host can supply `progress` on the board for placed matches. It gives the deciding seat the current phase and public terrain, tiles, robber, wall, knight and readiness, improvement, merchant, threat and progress-hand-count facts. The host can include that seat's own applicable improvement prices, market rates, and the authorized prior choice or public unit facts relevant to its current response. Exact cards in another hand enter a decision only through the menu granted to the deciding seat in a legally revealed prompt. Do not query opponent holdings, private progress decks, future samples, or server queues. Use the existing score and first-entry fallback when a provider omits the projection or uses an unknown card.
+
+For each playable card, check whether its effect helps in this position. Conserve it if its useful targets, economic value or safety conditions are absent. Let an immediate winning build or action lead. Resolve useful card and route opportunities before speculative offers, while respecting the roles and consent rules for an outstanding offer. Choose an authorized optional pass over a wasteful effect. When a response is required, minimize damage to the deciding seat's protected plans or select the strongest gain from the legal menu.
+
+| Card | Play and response policy |
+| --- | --- |
+| Dialwright | In the pre-roll window, compare expected dice with a chosen sum. Favor relevant production, account for the known red-die eligibility rules, and price the risk of a seven using the public discard limit and own hand. |
+| Hoistwright | Discount a reachable improvement when an owned city and current commodity hand can use it this turn. |
+| Bastion Works | Use a free wall on a legal unwalled city. Favor protection when the hand is large and rank candidate buildings by production. |
+| Contour Survey | Favor a swap that improves relative production, considering pip counts, reach and the robber. Confirm improvement again at the second prompt. |
+| Catchment | Value two grain per distinct touched grain tile. Use the deciding hand to bound available supply and let the engine apply the actual bank supply. |
+| Ward Clinic | Save materials or enable an immediate city upgrade with its discounted cost. |
+| Quarry Charter | Value two stone per distinct touched stone tile, using the same supply and reserve checks as Catchment. |
+| Paver Crews | Build only a useful legal free road. Re-evaluate the exact legal second road after the first. |
+| Forge Tutors | Prefer legal promotions and stronger ready defenders when an invasion approaches. Re-evaluate the second prompt. |
+| Right of Way | Prefer a safe rival cut or move a disposable owned road to a better connection. |
+| Mustering Call | Ready knights when combined defence or the defending award can improve. Conserve the card when readiness already meets the need. |
+| Quiet Inquiry | Use public progress-card counts to choose a target. Rank stolen cards from the authorized menu, never from a preview. |
+| Border Writ | Consider the rival's best legal retreat before displacing its knight. On retreat, protect route standing and prefer a stronger new junction. |
+| Seizure Order | Consider the eligible rivals' public wallet totals and score. On required disposal, protect materials for the next build or improvement. |
+| Roving Levy | Target useful rival production and more collectible victims while protecting own income. Blind transfers use host randomness. |
+| Pledge Levy | Target a rival whose weakest possible surrender still produces value. Surrender the least useful eligible knight when targeted. Rank legal replacements by strength and route effect. |
+| Tribute Feast | Play when higher-scoring rivals can pay. For a required gift, protect materials for the next build or improvement. |
+| Quayside Barter | Offer spare resources when a safe rival could pay a commodity. On a required reply, give the least harmful commodity. |
+| Tithe Audit | Target a higher-scoring rival with cards. At each authorized prompt, prefer a card advancing an actual shortage. |
+| Market Steward | Claim or retain a merchant point with a usable trading resource. Account for the previous holder losing the point. Prefer securing a sole win and pass if the transfer gives a rival the win. |
+| Convoy License | Use the temporary better rate for genuine surplus after preserving near-term builds. |
+| Bulk Requisition | Estimate useful resource demand from own shortages and probable supply from rival wallet sizes and public production. |
+| Guild Requisition | Apply the same approach to commodities and the public city production that could supply them. |
+
+Public Archive and Civic Charter award points automatically on draw. Neither card requires a bot play choice. For other mandatory interruptions, choose a low-value progress discard, protect a productive city during pillage, use the public levels to select a defence reward deck, and apply the robber and victim valuations to ordinary robber prompts.
 
 #### REQ: market
 
@@ -63,11 +103,19 @@ With a legacy view, or with an empty partner list when opening a market decision
 
 **Given** any bot settings, **when** the pre-roll menu contains only `wait`, **then** choose index 0. With `timber` appended, choose index 1. In discard-only menus choose the first entry. Prefer walls to waiting and suppress proposals for either new kind. Confirm that at Bold risk a road beats an earlier city improvement.
 
-**Given** any bot settings, **when** a legal `progress-play` or `activate` is offered, **then** choose according to its score, retain first position on a tie and ignore the move payload when scoring. With a dedicated progress menu, take the first choice except when ranking free roads with board information. Reject an empty dedicated menu and reject an unrecognized action in ordinary mode.
+**Given** any bot settings and a legacy menu, **when** a legal `progress-play` or `activate` is offered, **then** choose according to its score and retain first position on a tie. Preserve the legacy dedicated-menu fallback and its optional free-road ranking. Reject an empty dedicated menu and reject an unrecognized action in ordinary mode.
 
 **Given** a public position, **when** two sites tie on action score, **then** prefer higher production, fresh resources and roll diversity and account for city commodities. Compare examples against the Lean utility and distance model. Lean covers utility and distance examples. The graph traversal, road suppression and tie ordering are exercised by executable tests. Check the graph search independently with frozen menus, blocked and occupied paths, a dead end before a viable opening road, exhausted reach and newly connected sites. Refuse a pointless paid road at every setting.
 
 **Given** a legal city upgrade and a reachable settlement, **when** the yield advantages swap, **then** the action order swaps as well. With similar yields, check an unrepresented resource, a rival on the same site, a rival on a legal adjacent site and a rival at an adjacent corner where spacing forbids a settlement.
+
+### AC: routes
+
+**Given** a rival holding Longest Route, **when** legal recruitment, movement or settlement can block its junction safely, **then** choose the tactical action over ordinary alternatives. Exercise a road taking the title, a queued legal free road taking it after an owned relocation, an opposing open road removal, own title protection and a cut that would hand a third seat the winning points. Compare incumbent and vacancy handling with Lean. Exercise the exact route scoring path with the host's decision budget.
+
+### AC: progress
+
+**Given** each playable card, **when** the legal menu and visible facts offer a useful effect, **then** exercise one named play and one named conservation case. Compare the scenario catalogue with the strategy catalogue and exclude the two automatic draw awards. Check authorized subchoices, mandatory responses, optional passes and conflicting incentives with concrete menu orders. Compare timing thresholds with Lean and exercise the real decisions under a 100,000-step limit.
 
 ### AC: market
 
