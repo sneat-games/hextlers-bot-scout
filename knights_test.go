@@ -69,6 +69,16 @@ def check():
         b["progress"]["knights"] = [guard.get(v,[]) for v in range(7)]
         expect(pick([["wait"],["move",1,0,7]],b),want)
     expect(_shelter_rank(dict(board(True),progress={},knights=[]),["move",1,0,7]),0)
+    # Between two such junctions it stays, also when it could displace a knight there.
+    sites = [[1,0]]+[[0,0]]*10+[[2,1],[3,1]]
+    for away in [["move",0,5,7],["displace",0,5,7]]:
+        sites[5] = [0,0] if away[0] == "move" else [3,0]
+        b = {"player":1,"opening":False,"mode":"expansion","sites":sites,"income":[[] for _ in sites],"stock":5,"scores":[0,5,5,5],"goal":13,
+             "edges":[],"roads":[[1,2,2],[2,0,2],[0,3,2],[3,4,2],[4,11,2], [6,7,3],[7,5,3],[5,8,3],[8,9,3],[9,12,3]],
+             "knights":[[(7,2)]]+[[] for _ in range(4)]+[[] if away[0] == "move" else [(9,1)]]+[[] for _ in range(7)],
+             "routeCache":{},"routeLength":lambda roads,sites,seat: fail("no forks here"),
+             "route":{"holder":3,"lengths":[0,0,3,5],"minimum":5,"points":2}}
+        expect(_ordinary_route(b,_route_context(b),away),-1)
 
     chase = [["wait"],["settle",2],["chase",1,7]]
     expect(pick(chase,board(robber=0)),["chase",1,7])

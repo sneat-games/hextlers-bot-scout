@@ -22,7 +22,7 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	const kinds = 23
+	const kinds = 25
 	const settings = 27
 	menus := [][]string{
 		{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},

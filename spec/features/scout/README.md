@@ -105,6 +105,36 @@ When choosing which surplus to pay, assign ordinary cards four units and wool th
 
 With a legacy view, or with an empty partner list when opening a market decision, use the original reserve and bank behavior. Reserve for a road plus a settlement or a city. Aim for two wood, three stone, two grain, one wool, two brick and one iron when enabled. Choose the first shortage in that order and the largest surplus. With no placed build target, this reserve can also supply a generic proposal. The legacy policy offers one card for one and buys one card at the bank if the quoted rate is affordable. A legacy responder holds back one of each paid kind, takes at least as many cards as it pays, or offers a smaller counter. Legacy resolutions prioritize the lowest acceptable price and preserve invitation order when prices tie. Public resolutions of generic proposals use the same noncompetition and score preferences as build-directed proposals.
 
+#### REQ: classic
+
+The board of a classic game has `classic: true`. Everything in this section depends on that field, on a new menu kind or on a new market fact, so the choices of earlier games do not change.
+
+Only the player on turn wins, at the goal or above, whatever the others have. So a build or a trade that reaches the goal wins, also in a tie or behind a rival. A move that brings a rival to the goal counts as a loss, because that rival wins on its turn.
+
+A seat has five settlements and four cities. Count them from the public sites. Do not plan, trade or build roads for a settlement when no piece is left, nor for a city. The same count tells which rivals can still take a corner. `lostCities` lists the pillaged cities that keep their city piece. Their owner can raise only these.
+
+Score `displace` at 1 like `move`, and rate it by its effect on the Longest Route: the knight leaves its corner and takes the corner of the weaker knight. Displace a knight that has no corner to go to as well, one point above activation, unless the barbarians have four steps or more behind them. Never leave a junction, also not for another one, when that gives a rival the title. Recruit last on corners of a rival that has a ready knight of a higher rank outside its homes. The owner of a displaced knight chooses the retreat as with Border Writ, also when no card was played.
+
+Scout answers Quayside Barter at once and never postpones the remaining offers (`progress-later`). When the turn menu offers to go on (`progress-barter`), it does so at the score of a card if a good offer exists, and otherwise not.
+
+In the phase `relief` Scout takes one free resource, chosen like a card of Harvest from its hand and the missing build costs. Pass when nothing is left.
+
+The market of the active seat has `supply`: how many cards of each kind the bank can still sell, up to three. A player learns the same by asking the bank. Never pass the exact number, because it would show what the other hands hold. Skip kinds that ran out, buy no more than is left, and count the price of the bank only when it can sell everything that Scout needs.
+
+An improvement costs commodities only. It wins a metropolis at level four on a free track and at level five while the holder has only four (`metropolises` names the sites, `levels` the levels). Score an improvement with a site at 27, below a claim of the Longest Route and above every build, because it brings two points. Choose the city with the highest production, which can no longer be pillaged. Choose it before anything else when two points win the game.
+
+Compare the plans by points per round: `48 × points ÷ (4 + quarters of a round until the hand pays)`, points in fifths. A settlement or a city brings five, a metropolis ten. A development card and any other improvement bring about two: one development card in five is a point and more than half are patrols for the Largest Army, and a level brings card chances. When no corner is reached, the first road of the way to one is a plan at the points of a settlement, with the time that all its roads and the settlement take. Without these plans a player who is boxed in never trades and loses a full hand to every seven. Among equal plans keep the value of the site.
+
+Forecast the time from the own homes: each roll pays a tile by its number of ways, a round has one roll per living player, and the bank turns what is left over into missing cards at the own rates. Add the free cards of the roller only when the host switched them on (`bonusCards`), never by the version. The forecast ignores sevens, trades with players and shortages. It ranks plans and does not predict a turn.
+
+The forecasts cost steps on every turn, so a classic game halves the reserve for exact route lengths. Offer only for the three best plans, and only for the best one when half of that reserve is used. A seat that answers an offer does not plan roads.
+
+Commodities that the next level of their track does not need can pay the bank and other players. A commodity that a plan lacks can be bought like any other card. Discard the card that the plans need least instead of the most plentiful one.
+
+A proposal of another player arrives as an offer with `proposed: true` and one reply per proposer. Judge each reply on its own, accept the cheapest good one or cancel all.
+
+The merchant on the desert brings its point and no rate.
+
 ## Acceptance Criteria
 
 ### AC: score
@@ -130,6 +160,16 @@ With a legacy view, or with an empty partner list when opening a market decision
 ### AC: progress
 
 **Given** each playable card, **when** the legal menu and visible facts offer a useful effect, **then** exercise one named play and one named conservation case. Compare the scenario catalogue with the strategy catalogue and exclude the two automatic draw awards. Check authorized subchoices, mandatory responses, optional passes and conflicting incentives with concrete menu orders. Compare timing thresholds with Lean and exercise the real decisions under a 100,000-step limit.
+
+### AC: classic
+
+**Given** a knight that could displace another without an effect on a route, **then** Scout prefers any useful action and does not displace. **Given** the free resource of the relief phase, **then** it takes the missing one and passes when the menu has nothing else. **Given** a displaced knight without a free corner, **then** it takes the only choice. **Given** a bank that ran out of a kind, **then** Scout buys another missing kind or nothing. Compare the bank purchases with Lean.
+
+**Given** hands, incomes and prices of the bank, **then** Lean and Starlark agree on the time to pay for a build, on the points per round, on the winner at the goal and on the pieces that are left.
+
+**Given** a track one level below a metropolis, **then** that improvement is the best plan when its cards are close, it goes before a city, it takes the better city, and it wins from two points below the goal also behind a rival. A holder at level four can lose the metropolis and one at level five cannot. **Given** no city without a metropolis, five settlements, a lost city, an empty deck or no road pieces, **then** the plan in question is absent. **Given** the free cards of the host, **then** the income has them.
+
+**Given** a rival knight without a retreat, **then** Scout displaces it unless the barbarians are near or a road offers a retreat. **Given** proposals of several players, **then** it accepts the cheapest useful one and declines useless ones. **Given** an open barter, **then** it goes on only for a good offer.
 
 ### AC: market
 

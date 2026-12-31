@@ -42,6 +42,12 @@ func TestMarketProofs(t *testing.T) {
 #print axioms Market.preferNonrival
 #print axioms Market.preferLowerScore
 #print axioms Market.preferCheaper
+#print axioms Market.neverOversold
+#print axioms Classic.upgradeReturnsSettlement
+#print axioms Classic.waitBound
+#print axioms Classic.soonerIsBetter
+#print axioms Classic.morePointsAreBetter
+#print axioms Classic.ownGoalWins
 `...))
 	report, err := cmd.CombinedOutput()
 	const want = "'Market.once' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
@@ -60,7 +66,13 @@ func TestMarketProofs(t *testing.T) {
 		"'Market.keepFunded' depends on axioms: [propext, Quot.sound]\n" +
 		"'Market.preferNonrival' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
 		"'Market.preferLowerScore' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
-		"'Market.preferCheaper' depends on axioms: [propext]\n"
+		"'Market.preferCheaper' depends on axioms: [propext]\n" +
+		"'Market.neverOversold' depends on axioms: [propext, Quot.sound]\n" +
+		"'Classic.upgradeReturnsSettlement' depends on axioms: [propext, Classical.choice, Quot.sound]\n" +
+		"'Classic.waitBound' depends on axioms: [propext, Quot.sound]\n" +
+		"'Classic.soonerIsBetter' depends on axioms: [propext, Quot.sound]\n" +
+		"'Classic.morePointsAreBetter' depends on axioms: [propext, Quot.sound]\n" +
+		"'Classic.ownGoalWins' depends on axioms: [propext]\n"
 	if err != nil || string(report) != want {
 		t.Fatalf("unexpected Lean proof audit: %v\n%s", err, report)
 	}
@@ -69,6 +81,7 @@ func TestMarketProofs(t *testing.T) {
 // specscore:verifies feature/scout#ac:market
 func TestTrade(t *testing.T) {
 	var inputs, expected bytes.Buffer
+	var supply any
 	add := func(seat int, mine, rates hand, partners []int, sent int, action string, offer any, want command) {
 		kinds := []int{}
 		for _, i := range []int{0, 2, 1, 4, 5, 3, 6, 7, 8} {
@@ -81,7 +94,7 @@ func TestTrade(t *testing.T) {
 			menu = append(menu, command{"wait"}, command{action, 22})
 		}
 		view := object{"seat": seat, "active": 1, "mine": mine, "partners": partners, "menu": menu,
-			"market": object{"rev": 31, "sent": sent, "rates": rates, "kinds": kinds, "offer": offer}}
+			"market": object{"rev": 31, "sent": sent, "rates": rates, "kinds": kinds, "offer": offer, "supply": supply}}
 		if err := json.NewEncoder(&inputs).Encode(view); err != nil {
 			t.Fatal(err)
 		}
@@ -111,6 +124,16 @@ func TestTrade(t *testing.T) {
 		}
 	}
 	base := hand{4, 4, 4, 0, 4, 4}
+	// Without peers Scout asks the bank only for a card that it still has.
+	for _, left := range []int{0, 1, 3} {
+		var bank command
+		if left > 0 {
+			bank = command{"bank", 31, hand{4}, stone}
+		}
+		supply = hand{3, left, 3, 0, 3, 3}
+		add(1, hand{6, 1}, base, []int{}, 0, "wait", nil, bank)
+	}
+	supply = nil
 	rates := hand{4, 3, 4, 2, 3, 3, 3, 3, 3}
 	for _, move := range []string{"settle", "city", "metropolis", "farm", "improve", "wall", "discard", "attack", "defeat", "capture"} {
 		add(1, hand{6, 1}, rates, peers, 0, move, nil, nil)
@@ -201,7 +224,7 @@ func runTrades(t *testing.T, inputs, expected []byte) {
 	}
 	lines := func(b []byte) [][]byte { return bytes.Split(bytes.TrimSpace(b), []byte("\n")) }
 	views, want, lean := lines(inputs), lines(expected), lines(model)
-	if len(views) != 165 || len(want) != len(views) || len(lean) != len(views) {
+	if len(views) != 168 || len(want) != len(views) || len(lean) != len(views) {
 		t.Fatalf("inputs=%d expected=%d Lean=%d", len(views), len(want), len(lean))
 	}
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, "pack/choose.star", nil, nil)
