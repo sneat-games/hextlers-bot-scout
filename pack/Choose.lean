@@ -3,7 +3,7 @@ import Lean.Data.Json
 -- specscore:formalizes feature/scout#req:choose
 def score (k : String) (l r a : Nat) : Nat :=
   match k with
-  | "wait" | "move" | "discard" => 1
+  | "wait" | "move" | "displace" | "discard" => 1
   | "timber" | "wall" => 9
   | "road" => 5 + 2 * r
   | "farm" | "improve" => 10
@@ -136,6 +136,7 @@ structure Quotes where
   rates : List Nat
   sent : Nat
   offer : Option Offer
+  supply : Option Basket := none
   deriving FromJson
 structure View where
   seat : Nat
@@ -151,7 +152,16 @@ def cards := List.range 9
 def priorities : List Nat := [0,1,4,5,2,3]
 def lot (i n : Nat) : Basket := cards.map fun j => if i = j then n else 0
 def canPost (partners : List Nat) (sent : Nat) : Bool := !partners.isEmpty && sent == 0
+-- Without a supply the bank never runs out.
+def sold (supply : Option Basket) (i n : Nat) : Nat :=
+  match supply with
+  | none => n
+  | some left => min n (left[i]?.getD 0)
 def canPay (stock cost reserve : Nat) : Bool := stock >= cost + reserve
+
+theorem neverOversold (left : Basket) (i n : Nat) : sold (some left) i n ≤ left[i]?.getD 0 := by
+  simp only [sold]
+  omega
 
 theorem lotWidth (i n : Nat) : (lot i n).length = 9 := by
   simp [lot, cards]
@@ -260,7 +270,7 @@ def propose (v : View) : Json := Id.run do
   if canPost v.partners v.market.sent then
     return Json.arr #[toJson "offer", toJson v.market.rev, toJson (lot i 1), toJson (lot want 1), toJson v.partners]
   let rate := v.market.rates[i]?.getD 0
-  if [2,3,4].contains rate && canPay (v.mine[i]?.getD 0) rate (target[i]?.getD 0) then
+  if [2,3,4].contains rate && canPay (v.mine[i]?.getD 0) rate (target[i]?.getD 0) && sold v.market.supply want 1 > 0 then
     return Json.arr #[toJson "bank", toJson v.market.rev, toJson (lot i rate), toJson (lot want 1)]
   return .null
 
@@ -323,6 +333,82 @@ def compareViews : IO Unit := do
     IO.println (trade v).compress
 end Market
 
+-- specscore:formalizes feature/scout#req:classic
+namespace Classic
+
+-- Five settlements and four cities per seat. A lost city stays a city piece.
+def piecesLeft (homes : List Nat) (lost : Nat) : Nat × Nat :=
+  (5 + lost - homes.count 1, 4 - lost - (homes.filter (1 < ·)).length)
+
+theorem upgradeReturnsSettlement (homes : List Nat) (lost : Nat) (h : homes.count 1 < 5 + lost) :
+    (piecesLeft (2 :: homes) lost).1 = (piecesLeft (1 :: homes) lost).1 + 1 := by
+  simp [piecesLeft]
+  omega
+
+-- One kind of card: what we hold, the cost, the income per round in 1/36 and
+-- the price of the bank, zero when it does not take the kind.
+structure Kind where
+  mine : Int
+  cost : Int
+  gain : Int
+  rate : Int
+
+-- What is short after t quarters of a round, less what the rest can buy.
+def short (t : Int) (kinds : List Kind) : Int :=
+  (kinds.map fun k =>
+    let left := 144 * (k.mine - k.cost) + t * k.gain
+    if left < 0 then -left else if k.rate = 0 then 0 else -(left / k.rate)).sum
+
+def waitFor (kinds : List Kind) : Nat :=
+  ((List.range 64).find? fun (t : Nat) => short t kinds ≤ 0).getD 64
+
+theorem waitBound (kinds : List Kind) : waitFor kinds ≤ 64 := by
+  unfold waitFor
+  cases h : (List.range 64).find? (fun (t : Nat) => decide (short t kinds ≤ 0)) with
+  | none => simp
+  | some t =>
+    have := List.mem_range.mp (List.mem_of_find?_eq_some h)
+    simp
+    omega
+
+def rate (points wait : Nat) : Nat := 48 * points / (4 + wait)
+
+theorem soonerIsBetter (points a b : Nat) (h : a ≤ b) : rate points b ≤ rate points a :=
+  Nat.div_le_div_left (by omega) (by omega)
+
+theorem morePointsAreBetter (a b wait : Nat) (h : a ≤ b) : rate a wait ≤ rate b wait :=
+  Nat.div_le_div_right (by omega)
+
+-- We win at the goal on our turn, whatever the others have. A rival counts
+-- when this very move brings it to the goal.
+def winner (goal player : Nat) (before after : List Nat) : Nat :=
+  if goal ≤ after[player]?.getD 0 then player
+  else (after.zipIdx.filterMap fun (n, seat) =>
+    if goal ≤ n && (before[seat]?.getD 0) < n then some seat else none).foldl max 0
+
+theorem ownGoalWins (goal player : Nat) (before after : List Nat) (h : goal ≤ after[player]?.getD 0) :
+    winner goal player before after = player := by
+  simp [winner, h]
+
+def examples : IO Unit := do
+  for wood in [0, 1, 6] do
+    for stone in [0, 2, 9] do
+      for gain in [0, 5, 30] do
+        for price in [0, 2, 4] do
+          IO.println (waitFor [⟨wood, 1, gain, price⟩, ⟨stone, 3, gain, 4⟩, ⟨0, 0, 2 * gain, price⟩])
+  for points in [2, 5, 10] do
+    for wait in [0, 1, 7, 64] do IO.println (rate points wait)
+  for own in [8, 10, 12] do
+    for rival in [9, 10, 11] do
+      IO.println (winner 10 1 [0, 8, 10] [0, own, rival])
+  for lost in [0, 1] do
+    for ones in [0:5] do
+      for twos in [0:4] do
+        let (settlements, cities) := piecesLeft (List.replicate ones 1 ++ List.replicate twos 2) lost
+        IO.println s!"{settlements}:{cities}"
+
+end Classic
+
 -- specscore:formalizes feature/scout#req:progress
 namespace Progress
 
@@ -364,6 +450,7 @@ def main (args : List String) : IO Unit := do
   if args == ["board"] then
     for n in Board.examples do IO.println n
     return
+  if args == ["classic"] then return ← Classic.examples
   if args == ["market"] then return ← Market.compareViews
   if args == ["tactics"] then
     for priority in [8, 12, 100] do
@@ -387,7 +474,7 @@ def main (args : List String) : IO Unit := do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
                   "recruit","promote","attack","capture","defeat","farm","improve","timber","wall","discard",
-                  "activate","progress-play","development-buy","development-play","chase"] do
+                  "activate","progress-play","development-buy","development-play","chase","displace","progress-barter"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
