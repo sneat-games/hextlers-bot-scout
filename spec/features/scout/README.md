@@ -37,11 +37,19 @@ Score a wall at 9. On a seven, the host may instead offer only mandatory discard
 
 With a legacy menu, score progress card play at 8 and score activation at `4 + 2 × aggression`, the same as promotion. A dedicated menu requires at least one entry. Use its first entry in the legacy format, with the established public board ranking for optional free roads. The host samples any required randomness when committing the selected move.
 
+#### REQ: knights
+
+A knight stays where it is recruited, and its owner cannot settle on that corner before it leaves. Skip a recruit on a corner where Scout can already settle, unless it takes or cuts the Longest Route. Among the other corners prefer one that rival roads touch as well. When a card makes a knight retreat or places a new one, avoid the own building sites too.
+
+When the host sets `garrisons`, homes hold knights and one knight can stay on a corner that its owner settles. Then no corner is closed to recruits, and a corner beside an own home with room is worth one point more. Score the move of a knight from outside into a home one point above activation, because a knight at home is ready without grain. Take the strongest first. Leave knights at home there.
+
+Score `chase` at 12, above a settlement and below an attack. Use it only when the robber stands on a productive tile beside an own building. Choose the new tile and the victim as after a seven.
+
 #### REQ: routes
 
 For placed matches with scored routes, the host may include public `route` with `holder`, seat-indexed `lengths`, `minimum` and `points`. Zero represents no holder. The public `routeLength(roads, sites, seat)` function computes the applicable route rule on a projected board. Its inputs describe roads and site owners. An optional `routeCache` is allocated by the host for one deciding seat and board snapshot. Scout reuses public road topology, connected groups, normalized route projections and board valuations across trade and ordinary choice in that operation. A blocking move rebuilds only the sections touching its changed corners. When a road joins sections, the other sections retain their exact scores. The host starts a fresh cache for the next operation. Keep the board facts and menu read-only. Read the current knight count at a source to determine whether moving one leaves it occupied.
 
-Compare legal recruitment, knight movement, settling and road construction with the current title. Prefer a move that wins the game or claims the title, or blocks the incumbent at a junction. Consider the underlying production and road goals when scores are close. Preserve an owned title and avoid awarding a rival a sole win. The scoring forecast retains a qualifying incumbent tied for longest, awards a sole leader, and otherwise leaves the title vacant. During market decisions, defer a new proposal when a legal tactical move would secure or break the award.
+Compare legal recruitment, knight movement, settling and road construction with the current title. Prefer a move that wins the game or claims the title, or blocks the incumbent at a junction. Consider the underlying production and road goals when scores are close. Never move a knight off a junction when that alone gives a rival the title. Preserve an owned title and avoid awarding a rival a sole win. The scoring forecast retains a qualifying incumbent tied for longest, awards a sole leader, and otherwise leaves the title vacant. During market decisions, defer a new proposal when a legal tactical move would secure or break the award.
 
 Right of Way uses only legal open road choices and values an opponent's lost title or shortened qualifying route. If a qualifying tie leaves the title vacant, a removal can award its points to the remaining sole qualifying leader. A field entirely below the minimum leaves the title vacant. Moving an owned road requires a better replacement, such as a productive new branch or a path to the title. Preserve already connected productive sites. Check the two least damaging candidate removals and up to four plausible replacement edges each for a title opportunity, then rank the legal replacement again from the board after removal. Paver Crews also values a legal free road that claims the title. Bound additions by connected road capacity and cache equivalent affected-seat graphs. A road group without a fork uses all its edges. For other groups, reserve work before calling the exact scorer. Conserve optional cuts and relocations when the reserve cannot establish that they are safe.
 
@@ -110,6 +118,10 @@ With a legacy view, or with an empty partner list when opening a market decision
 **Given** a public position, **when** two sites tie on action score, **then** prefer higher production, fresh resources and roll diversity and account for city commodities. Compare examples against the Lean utility and distance model. Lean covers utility and distance examples. The graph traversal, road suppression and tie ordering are exercised by executable tests. Check the graph search independently with frozen menus, blocked and occupied paths, a dead end before a viable opening road, exhausted reach and newly connected sites. Refuse a pointless paid road at every setting.
 
 **Given** a legal city upgrade and a reachable settlement, **when** the yield advantages swap, **then** the action order swaps as well. With similar yields, check an unrepresented resource, a rival on the same site, a rival on a legal adjacent site and a rival at an adjacent corner where spacing forbids a settlement.
+
+### AC: knights
+
+**Given** a corner that Scout can settle and one beside its home, **when** recruiting without garrisons, **then** it takes the second and prefers waiting to blocking the first. With garrisons it can use both. **Given** knights outside a city with room, **then** it moves the strongest in before it pays grain, and it does not move one out. **Given** the robber beside an own building, **then** it chases before it settles. It keeps its knight when the robber stands on a desert or beside rivals only.
 
 ### AC: routes
 

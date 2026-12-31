@@ -2,9 +2,11 @@
 
 One [Starlark script](pack/choose.star) for all levels. Scout ranks legal moves and negotiates trades from a fresh projection of its own hand and visible terms. It has no clock, persistent memory or network. A human can change the [declared settings](pack/manifest.json) before play. The game host owns the timer, selection validation and recheck. Scout counts productive rolls, looks for resources and numbers it lacks, and values commodity production at cities. It plans up to three road pieces ahead, using the public position at decision time. Opponents may still cut off a route before the next turn. Reserved still values attacks. Difficulty labels describe weights and have no measured strength guarantee.
 
-Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 540 scores, 324 four-entry menus and 54 dedicated progress menus. Go independently checks 10,800 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
+Use Go 1.27.3, the pinned Lean toolchain and Specs Core CLI 0.68.1. Run `bash check.sh` to compare [Lean](pack/Choose.lean) with the script over 621 scores, 432 four-entry menus and 54 dedicated progress menus. Go independently checks 14,283 action pairs against the scores. See [the contract](spec/features/scout/README.md). Contribute policy, proof, examples and revised manifest together in a reviewed change. The [game](https://github.com/sneat-games/hextlers) pins reviewed releases separately. AGPL-3.0-only.
 
 Scout builds a wall in preference to waiting. When discarding, it takes the first legal option, which Standard orders by the number of cards held. Scout rechecks after each card and never proposes a trade during discards.
+
+Scout chases the robber off a tile that should pay it, before it builds. It recruits knights on corners where it does not want to settle, and with Conquestor it moves them into its homes, where they need no grain.
 
 Before rolling, Scout plays Emergency Timber when offered. It scores the card at 9 and keeping it at 1. The host controls eligibility. After the roll the same wait option ends the turn.
 
