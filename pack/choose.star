@@ -133,7 +133,8 @@ def _shelter_rank(board, move):
     a, b, kid = move[1:4]
     if not board.get("garrisons") or board["sites"][a][1] or not board["sites"][b][1]:
         return 0
-    entering = [unit for unit in _knights(board)[a] if kid in (0, unit[0])]
+    knights = _knights(board)
+    entering = [unit for unit in knights[a] if kid in (0, unit[0])] if knights else []
     return _count([2 * unit[1] - int(unit[2]) if len(unit) > 2 else 2 * unit[1] for unit in entering])
 
 # Chase the robber off a tile that should pay us. It costs the knight's
@@ -579,7 +580,10 @@ def _ordinary_route(board, ends, move):
     results = ends["ordinarySites"]
     if key not in results:
         claim = (target, p) if target >= 0 else None
-        results[key] = _route_priority(board, _route_outcome(board, ends, claim=claim, vacate=vacate), build)
+        outcome = _route_outcome(board, ends, claim=claim, vacate=vacate)
+        # Do not walk away from a junction and give a rival the title.
+        opens = target < 0 and outcome[0] not in (0, p, board["route"]["holder"])
+        results[key] = -1 if opens else _route_priority(board, outcome, build)
     return results[key]
 
 

@@ -57,6 +57,19 @@ def check():
     expect(pick([["wait"],["move",0,1,7]],board(True,full)),["wait"])
     expect(_shelter_rank(dict(board(True,army),progress={},knights=[[],[(7,1),(8,2)]]),["move",1,0,8]),4)
 
+    # The knight at 1 cuts the trail 3-2-1-4-5-6 of a rival. Going home would
+    # give the title back, and next turn the knight would cut it again.
+    guard = {1:[(7,1,False)]}
+    for rivals, want in [[4,["move",1,0,7]],[5,["wait"]]]:
+        b = board(True,guard)
+        trail = [[1,2],[2,3],[1,4],[4,5],[5,6]][:rivals]
+        b.update({"sites":[[1,2],[1,0],[0,0],[2,1],[0,0],[0,0],[0,0]],"income":[[] for _ in range(7)],
+                  "edges":[[0,1]]+trail,"roads":[[0,1,1]]+[e+[2] for e in trail],"scores":[0,5,5],"goal":13,"routeCache":{},"routeLength":len,
+                  "route":{"holder":0,"lengths":[0,1,rivals-2],"minimum":5,"points":2}})
+        b["progress"]["knights"] = [guard.get(v,[]) for v in range(7)]
+        expect(pick([["wait"],["move",1,0,7]],b),want)
+    expect(_shelter_rank(dict(board(True),progress={},knights=[]),["move",1,0,7]),0)
+
     chase = [["wait"],["settle",2],["chase",1,7]]
     expect(pick(chase,board(robber=0)),["chase",1,7])
     for robber in [-1,1,2]:
