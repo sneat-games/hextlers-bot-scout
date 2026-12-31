@@ -149,7 +149,8 @@ func TestContestedSites(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Multiple owners share 0. The claim at 1 competes, the one at 2
-	// must not propagate across two edges. Army 4 blocks everyone else.
+	// must not propagate across two edges. Army 4 blocks everyone, and its own
+	// seat too unless homes take garrisons.
 	const check = `
 def check():
     board = {"player": 1, "sites": [[0,0],[0,0],[0,0],[0,0],[4,0],[1,1],[2,2],[0,0]],
@@ -157,10 +158,19 @@ def check():
         "roads": [[0,3,1],[0,4,2],[0,1,3],[1,4,4],[2,4,50],[4,7,1]],
         "mode": "expansion","routeCache": {}}
     villages, upgrades, rivals, builds = _build_sites(board)
-    if villages != [0,7] or rivals != {0:{2:True,3:True,4:True},7:{4:True}}:
+    if villages != [0,7] or rivals != {0:{2:True,3:True,4:True},7:{}}:
         fail("bad rivals or blocked site", villages, rivals)
     if upgrades != {"city":[5], "metropolis":[]} or builds != {1:{"city":True,"settle":True},2:{"metropolis":True,"settle":True},3:{"settle":True},4:{"settle":True},50:{"settle":True}}:
         fail("wrong eligible builders", builds, upgrades)
+    board.update({"garrisons":True, "knights":[[] for _ in range(4)]+[[[1,1]]]+[[]]*3, "routeCache":{}})
+    if _build_sites(board)[2][7] != {4:True}:
+        fail("one knight can stay when its owner settles")
+    board["knights"][4].append([2,1])
+    board["routeCache"] = {}
+    if _build_sites(board)[2][7]:
+        fail("two knights do not fit into a settlement")
+    board["routeCache"] = {}
+    _build_sites(board)
     if board["routeCache"]["buildSites"] != _build_sites(board):
         fail("unstable cache")
     board["roads"] = []

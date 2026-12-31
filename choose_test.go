@@ -22,7 +22,7 @@ func TestScore(t *testing.T) {
 		t.Fatal(string(model), err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(model)), "\n")
-	const kinds = 22
+	const kinds = 23
 	const settings = 27
 	menus := [][]string{
 		{"attack", "wait", "road", "attack"}, {"wait", "attack", "road", "wait"},
@@ -32,7 +32,7 @@ func TestScore(t *testing.T) {
 		{"discard", "discard", "discard", "discard"}, {"wait", "wall", "road", "wall"},
 		{"wait", "progress-play", "progress-play", "trade"}, {"trade", "activate", "promote", "wait"},
 		{"wait", "development-buy", "trade", "wait"}, {"wait", "development-buy", "development-play", "wait"},
-		{"development-buy", "city", "development-play", "wait"},
+		{"development-buy", "city", "development-play", "wait"}, {"wait", "settle", "chase", "city"},
 	}
 	pending := []starlark.Tuple{
 		{starlark.Tuple{starlark.String("provider-choice"), starlark.MakeInt(1)}, starlark.Tuple{starlark.String("progress-pass")}},

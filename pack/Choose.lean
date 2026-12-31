@@ -8,6 +8,7 @@ def score (k : String) (l r a : Nat) : Nat :=
   | "road" => 5 + 2 * r
   | "farm" | "improve" => 10
   | "settle" => 11
+  | "chase" => 12
   | "city" => 8 + 2 * l
   | "metropolis" => 9 + 2 * l
   | "recruit" => 3 + 2 * a
@@ -386,7 +387,7 @@ def main (args : List String) : IO Unit := do
       for a in [1:4] do
         for k in ["wait","trade","remove","move","road","settle","city","metropolis",
                   "recruit","promote","attack","capture","defeat","farm","improve","timber","wall","discard",
-                  "activate","progress-play","development-buy","development-play"] do
+                  "activate","progress-play","development-buy","development-play","chase"] do
           IO.println s!"{l} {r} {a} {k} {score k l r a}"
 
         for keys in [["attack","wait","road","attack"], ["wait","attack","road","wait"],
@@ -396,7 +397,7 @@ def main (args : List String) : IO Unit := do
                      ["discard","discard","discard","discard"], ["wait","wall","road","wall"],
                      ["wait","progress-play","progress-play","trade"], ["trade","activate","promote","wait"],
                      ["wait","development-buy","trade","wait"], ["wait","development-buy","development-play","wait"],
-                     ["development-buy","city","development-play","wait"]] do
+                     ["development-buy","city","development-play","wait"], ["wait","settle","chase","city"]] do
           IO.println s!"menu {choose (keys.map (fun k => score k l r a))}"
         for keys in [["provider-choice","progress-pass"], []] do
           IO.println s!"pending {(choosePending keys).map toString |>.getD "empty"}"

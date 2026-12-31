@@ -9,7 +9,7 @@ def _scores(level, risk, aggression):
         "farm": 10, "improve": 10, "settle": 11, "city": 8 + 2 * level, "metropolis": 9 + 2 * level,
         "recruit": 3 + 2 * aggression, "promote": 4 + 2 * aggression, "activate": 4 + 2 * aggression,
         "progress-play": 8, "development-play": 8, "development-buy": 6,
-        "move": 1, "attack": 9 + 4 * aggression,
+        "move": 1, "chase": 12, "attack": 9 + 4 * aggression,
         "capture": 6 + 3 * aggression, "defeat": 5 + 3 * aggression,
     }
 
@@ -25,6 +25,15 @@ def _value(income, kinds, rolls, city):
         if roll not in rolls:
             numbers[roll] = True
     return points + 7 * len(resources) + 3 * len(numbers)
+
+def _knights(board):
+    return board.get("progress", {}).get("knights", board.get("knights", []))
+
+# A knight has to leave its corner before its owner can settle there. Where
+# homes take garrisons, one knight can stay.
+def _open_to_owner(board, v):
+    knights = _knights(board)
+    return not board["sites"][v][0] or bool(board.get("garrisons") and knights and len(knights[v]) == 1)
 
 def _map(board):
     cache = board.get("routeCache", {})
@@ -62,8 +71,9 @@ def _map(board):
             if not sites[a][0] and a not in network:
                 outward[b].append(a)
     # Standard allows a settlement on an owned road end with no nearby
-    # home, even with our own knight there. Save its wood and brick.
-    reached = {v:True for v in network if income[v] and sites[v][0] in (0, player) and v not in adjacent}
+    # home, unless our own knight has to leave first. Save its wood and brick.
+    reached = {v:True for v in network if income[v] and sites[v][0] in (0, player) and v not in adjacent and
+               _open_to_owner(board, v)}
     # Do not plan a mutually exclusive settlement next door to one we
     # already reached. It remains legal to pass through that corner.
     for a, b in board["edges"]:
@@ -98,6 +108,42 @@ def _route(start, end, outward, targets, stock):
                     if w != end:
                         best = max(best, targets[w] // 3)
     return best
+
+# A recruit stays on its corner, so keep it off our next building sites. Where
+# homes take garrisons it can stay there when we settle. Prefer a corner that
+# rivals need as well, and with garrisons the door of a home with room.
+def _recruit_rank(board, v, reached):
+    if v in reached and not board.get("garrisons"):
+        return -1000
+    p, sites = board["player"], board["sites"]
+    rivals = {owner:True for a, b, owner in board["roads"] if owner != p and v in (a, b)}
+    rank = 2 * len(rivals)
+    if board.get("garrisons"):
+        rank += int(any([_has_room(board, b if a == v else a) for a, b in board["edges"] if v in (a, b)]))
+    return rank
+
+def _has_room(board, v):
+    owner, home = board["sites"][v]
+    knights = _knights(board)
+    return owner == board["player"] and home > 0 and len(knights[v] if knights else []) < home
+
+# A knight inside a home is ready without grain and guards it. Move the
+# strongest knight that still needs grain.
+def _shelter_rank(board, move):
+    a, b, kid = move[1:4]
+    if not board.get("garrisons") or board["sites"][a][1] or not board["sites"][b][1]:
+        return 0
+    entering = [unit for unit in _knights(board)[a] if kid in (0, unit[0])]
+    return _count([2 * unit[1] - int(unit[2]) if len(unit) > 2 else 2 * unit[1] for unit in entering])
+
+# Chase the robber off a tile that should pay us. It costs the knight's
+# readiness, so leave it alone on every other tile.
+def _robber_costs_us(board):
+    facts = board.get("progress", {})
+    robber, tiles = facts.get("robber", -1), facts.get("tiles", [])
+    if robber < 0 or robber >= len(tiles) or facts["terrain"][robber][0] < 0:
+        return False
+    return any([board["sites"][v][0] == board["player"] and board["sites"][v][1] > 0 for v in tiles[robber]])
 
 def _rank(menu, board):
     network, outward, values, targets, covered_kinds, covered_rolls, reached = _map(board)
@@ -134,6 +180,10 @@ def _rank(menu, board):
                 if exits and max(exits):
                     value += 100 + max(exits) // 6
             ranks.append(value)
+        elif k == "recruit":
+            ranks.append(_recruit_rank(board, move[1], reached))
+        elif k == "move":
+            ranks.append(_shelter_rank(board, move))
         else:
             ranks.append(0)
     return ranks
@@ -167,7 +217,7 @@ def _build_sites(board):
             blocked[b] = True
 
     # Assign one bit per road owner, independent of seat numbers. An army
-    # leaves the site open only for its owner. Buildings block all seats.
+    # can leave the site open for its owner only. Buildings block all seats.
     bits = {}
     legal = [0] * n
     for road in board["roads"]:
@@ -177,9 +227,9 @@ def _build_sites(board):
         flag = bits[seat]
         a = road[0]
         b = road[1]
-        if not blocked[a] and (not sites[a][0] or sites[a][0] == seat):
+        if not blocked[a] and (not sites[a][0] or sites[a][0] == seat and _open_to_owner(board, a)):
             legal[a] |= flag
-        if not blocked[b] and (not sites[b][0] or sites[b][0] == seat):
+        if not blocked[b] and (not sites[b][0] or sites[b][0] == seat and _open_to_owner(board, b)):
             legal[b] |= flag
 
     # Rival claims at this site or one edge away can deny a settlement.
@@ -501,7 +551,7 @@ def _route_priority(board, outcome, build=False):
     return 10 + growth if growth > 0 and length + growth >= board["route"]["minimum"] - 1 else 0
 
 def _knight_vacates(board, v):
-    knights = board.get("progress", {}).get("knights", board.get("knights", []))
+    knights = _knights(board)
     return not board["sites"][v][1] and (not knights or len(knights[v]) == 1)
 
 _ORDINARY_ROUTE_MOVES = ("road", "recruit", "settle", "move")
@@ -574,7 +624,7 @@ def choose(menu, level, risk, aggression, pending=False, board=None):
         index = _compare_builds(candidates, board) if compare else _first_build(candidates)
         return menu.index(candidates[index])
     preferred = _compare_builds(menu, board) if compare else -1
-    ranks = _rank(menu, board) if board != None and any([kind in kinds for kind in _BUILDINGS + ("road",)]) else None
+    ranks = _rank(menu, board) if board != None and any([kind in kinds for kind in _BUILDINGS + ("road","recruit","move")]) else None
     context = _progress_context(board) if progress != None and "progress-play" in kinds else None
     best, choice = (-1, 0), 0
     for i, move in enumerate(menu):
@@ -584,6 +634,12 @@ def choose(menu, level, risk, aggression, pending=False, board=None):
         if tactic < 0 or (kind == "road" and ranks != None and not rank and not tactic):
             continue
         points = scores[kind]
+        if kind == "recruit" and rank < 0 and not tactic:
+            continue
+        if kind == "chase" and board != None and not _robber_costs_us(board):
+            continue
+        if kind == "move" and rank > 0:
+            points = scores["activate"] + 1
         if preferred >= 0 and kind in ("settle", "city") and not tactic:
             if i != preferred and tactical.get(preferred, 0) >= 0:
                 continue
@@ -1431,6 +1487,8 @@ def _placement_value(board, ends, v, rank=1):
     tactic = _route_priority(board, outcome) if ends != None else 0
     if tactic < 0:
         return -1000
+    if not board.get("garrisons") and v in _map(board)[6]:
+        tactic -= 1
     enemy_connections = 0 if ends == None else _count([n for seat, n in ends["ends"][v].items() if seat != p])
     return 5 * rank + enemy_connections + 10 * tactic
 
